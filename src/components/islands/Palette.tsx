@@ -437,6 +437,19 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
                     })}
                   </Command.Group>
                 ))}
+                {groups.length > 0 && (
+                  <Command.Group heading="More" className="pal-group">
+                    <Command.Item
+                      value="see-all-facts"
+                      onSelect={() => openResult(`/facts?q=${encodeURIComponent(q.trim())}`)}
+                      className="pal-item"
+                    >
+                      <Search size={17} className="text-muted shrink-0" />
+                      <span className="min-w-0 flex-1">See every matching fact in the fact explorer</span>
+                      <CornerDownLeft size={14} className="pal-enter text-faint" />
+                    </Command.Item>
+                  </Command.Group>
+                )}
               </Command.List>
               <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-faint">
                 <span>

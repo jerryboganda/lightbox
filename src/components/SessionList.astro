@@ -1,0 +1,90 @@
+---
+// A list of practice sessions with their score, or Resume while one is still open.
+import Icon from './Icon.astro';
+import { examHref, type recent } from '../server/exams';
+import { when } from '../lib/quiz';
+interface Props {
+  sessions: ReturnType<typeof recent>;
+}
+const { sessions } = Astro.props;
+const KIND = { quiz: ['ListChecks', 'Practice'], exam: ['Timer', 'Exam'], toacs: ['ScanEye', 'TOACS'] } as const;
+const C = 2 * Math.PI * 15;
+---
+
+<ul class="mt-2 divide-y divide-line">
+  {sessions.map((s) => {
+    const pct = s.finished_at && s.total ? Math.round(((s.score ?? 0) / s.total) * 100) : null;
+    const open = !s.finished_at && !s.expired;
+    return (
+      <li>
+        <a href={examHref(s)} class="srow group">
+          <span class="sicon">
+            <Icon name={KIND[s.mode][0]} size={17} />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm group-hover:text-accent">{s.title}</span>
+            <span class="block truncate text-xs text-muted">
+              {KIND[s.mode][1]} · {when(s.started_at)} ·{' '}
+              <span class="num">
+                {s.answered}/{s.n}
+              </span>{' '}
+              {s.mode === 'toacs' ? 'graded' : 'answered'}
+            </span>
+          </span>
+          {open ? (
+            <span class="btn btn-sm">
+              Resume
+              <Icon name="Play" size={13} />
+            </span>
+          ) : s.expired ? (
+            <span class="badge s-unchecked">Time up · see results</span>
+          ) : pct !== null ? (
+            <span class="flex items-center gap-2">
+              <svg width="30" height="30" viewBox="0 0 36 36" class="-rotate-90" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4" />
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="15"
+                  fill="none"
+                  stroke={pct >= 70 ? 'var(--ok)' : pct >= 50 ? 'var(--accent)' : 'var(--signal)'}
+                  stroke-width="4"
+                  stroke-linecap="round"
+                  stroke-dasharray={C}
+                  stroke-dashoffset={C * (1 - pct / 100)}
+                />
+              </svg>
+              <span class="num w-10 text-right text-sm">{pct}%</span>
+            </span>
+          ) : (
+            <span class="text-xs text-muted">Unscored</span>
+          )}
+        </a>
+      </li>
+    );
+  })}
+</ul>
+
+<style>
+  .srow {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.7rem 0.25rem;
+    border-radius: 10px;
+    transition: background-color var(--d1);
+  }
+  .srow:hover {
+    background: color-mix(in oklab, var(--ink) 4%, transparent);
+  }
+  .sicon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 9px;
+    color: var(--accent);
+    background: var(--glow);
+  }
+</style>

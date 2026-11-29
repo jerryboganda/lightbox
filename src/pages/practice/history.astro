@@ -1,0 +1,38 @@
+---
+// Every practice session, newest first, so an older unfinished one can still be resumed.
+import App from '../../layouts/App.astro';
+import SessionList from '../../components/SessionList.astro';
+import { recent } from '../../server/exams';
+
+const PAGE = 50;
+const page = Math.max(1, Number(Astro.url.searchParams.get('page')) || 1);
+const rows = recent(Astro.locals.user!.id, PAGE + 1, (page - 1) * PAGE);
+const sessions = rows.slice(0, PAGE);
+---
+
+<App title="All sessions" crumbs={[{ label: 'Practice', href: '/practice' }]}>
+  <h1 class="reveal text-2xl font-medium" style="--i:0">
+    All sessions
+  </h1>
+  <section class="panel reveal mt-5 p-5" style="--i:1">
+    {sessions.length ? (
+      <SessionList sessions={sessions} />
+    ) : (
+      <p class="text-sm text-muted">No sessions yet. Quizzes, exams and TOACS runs land here.</p>
+    )}
+    <nav class="mt-4 flex justify-between gap-2" aria-label="Pages">
+      {page > 1 ? (
+        <a class="btn btn-sm" href={`?page=${page - 1}`}>
+          Newer
+        </a>
+      ) : (
+        <span />
+      )}
+      {rows.length > PAGE && (
+        <a class="btn btn-sm" href={`?page=${page + 1}`}>
+          Older
+        </a>
+      )}
+    </nav>
+  </section>
+</App>

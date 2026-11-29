@@ -266,28 +266,28 @@ function ExamPlayer(p: Props) {
     send({ item: q.qid, flagged: f });
   };
 
-  const submit = useCallback(async () => {
+  const timeUp = useRef(false);
+  const submit = useCallback(async (): Promise<void> => {
     if (busy.current) return;
     busy.current = true;
     setSubmitting(true);
-    await queue().push({ item: p.items[iRef.current].qid, ms: spent() });
-    if (queue().pending().length) {
+    // When the clock has run out the student cannot act, so a failed submit keeps trying by itself.
+    const failed = (msg: string) => {
       busy.current = false;
       setSubmitting(false);
-      toast('Some answers are not saved yet. Check your connection and try again.', 'bad');
-      return;
-    }
+      if (timeUp.current) {
+        toast(`${msg} Retrying…`, 'bad');
+        setTimeout(() => submit(), 10_000);
+      } else toast(msg, 'bad', { label: 'Try again', run: () => submit() });
+    };
+    await queue().push({ item: p.items[iRef.current].qid, ms: spent() });
+    if (queue().pending().length) return failed('Some answers are not saved yet. Check your connection.');
     const r = await fetch(`/api/exams/${p.id}/finish`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
     }).catch(() => null);
-    if (!r?.ok) {
-      busy.current = false;
-      setSubmitting(false);
-      toast('Could not submit. Check your connection and try again.', 'bad');
-      return;
-    }
+    if (!r?.ok) return failed('Could not submit. Check your connection.');
     dialog.current?.close();
     navigate(location.pathname, { history: 'replace' });
   }, [p.id]);
@@ -411,7 +411,15 @@ function ExamPlayer(p: Props) {
 
   return (
     <div className="xp">
-      {p.deadline && <Countdown c={p} onEnd={submit} />}
+      {p.deadline && (
+        <Countdown
+          c={p}
+          onEnd={() => {
+            timeUp.current = true;
+            submit();
+          }}
+        />
+      )}
       <div className="min-w-0">
         <div className="xp-strip">
           <Clock c={p} />

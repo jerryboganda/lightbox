@@ -88,22 +88,34 @@ function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) 
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
 
-  async function resolve(r: ReportRow, next: 'accepted' | 'rejected' | 'fixed') {
+  async function resolve(r: ReportRow, next: ReportRow['status'], undo = false): Promise<void> {
     setBusy(r.id);
     try {
       const res = await api<{ status: string; resolution: string; resolvedAt: number }>(
         `/api/admin/reports/${r.id}`,
         'POST',
-        { status: next, resolution: notes[r.id] ?? '' },
+        { status: next, resolution: undo ? '' : (notes[r.id] ?? '') },
       );
-      if (r.status === 'open') bump('moderation', -1);
+      if (r.status === 'open' && next !== 'open') bump('moderation', -1);
+      if (r.status !== 'open' && next === 'open') bump('moderation', 1);
       setNotes((n) => ({ ...n, [r.id]: '' }));
+      const updated = { ...r, ...res, status: next, resolver: next === 'open' ? null : me };
       setList((l) =>
-        status && status !== next
-          ? l.filter((x) => x.id !== r.id)
-          : l.map((x) => (x.id === r.id ? { ...x, ...res, resolver: me } : x)),
+        l.some((x) => x.id === r.id)
+          ? status && status !== next
+            ? l.filter((x) => x.id !== r.id)
+            : l.map((x) => (x.id === r.id ? updated : x))
+          : [updated, ...l],
       );
-      toast(`Report ${STATUS[next][0].toLowerCase()}. ${first(r.name)} was notified.`, 'ok');
+      if (undo) toast('Undone.', 'ok');
+      else
+        toast(
+          next === 'open'
+            ? 'Report reopened.'
+            : `Report ${STATUS[next][0].toLowerCase()}. ${first(r.name)} was notified.`,
+          'ok',
+          { label: 'Undo', run: () => resolve(updated, r.status, true) },
+        );
     } catch (e) {
       fail(e);
     } finally {
@@ -190,6 +202,18 @@ function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) 
                   </span>
                   {r.resolution && <span className="mt-0.5 block whitespace-pre-line">{r.resolution}</span>}
                 </p>
+              </div>
+            )}
+            {r.status === 'fixed' && (
+              <div className="rc-btns mt-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={busy === r.id}
+                  onClick={() => resolve(r, 'open')}
+                >
+                  Reopen
+                </button>
               </div>
             )}
             {r.status !== 'fixed' && (

@@ -148,15 +148,26 @@ export function Credentials({ rows, onClose }: { rows: Cred[] | null; onClose: (
     await copy(loginText(c), `Copied @${c.username}'s login`);
     setCopied(c.username);
   };
-  const shared = markShared;
+  // Passwords are shown once: closing before copying, printing or sending them asks first.
+  const [kept, setKept] = useState(false);
+  const shared = () => {
+    markShared();
+    setKept(true);
+  };
+  const mayClose = () =>
+    kept || confirm('Close without copying, printing or sending these passwords? They will not be shown again.');
   return (
     <dialog
       ref={ref}
       className="lb-dialog adm-dialog adm-creds"
       aria-labelledby={`${id}-h`}
       aria-describedby={`${id}-d`}
+      onCancel={(e) => {
+        if (!mayClose()) e.preventDefault();
+      }}
       onClose={() => {
         setCopied(null);
+        setKept(false);
         onClose();
       }}
     >
@@ -218,7 +229,14 @@ export function Credentials({ rows, onClose }: { rows: Cred[] | null; onClose: (
             </ul>
           </div>
           <div className="df flex-wrap">
-            <button type="button" className="btn btn-ghost" onClick={() => printSlips(rows)}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                shared();
+                printSlips(rows);
+              }}
+            >
               <Printer size={15} aria-hidden="true" />
               Print slips
             </button>
@@ -249,7 +267,12 @@ export function Credentials({ rows, onClose }: { rows: Cred[] | null; onClose: (
                 Copy all
               </button>
             )}
-            <button type="button" className="btn btn-primary" autoFocus onClick={() => ref.current?.close()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              autoFocus
+              onClick={() => mayClose() && ref.current?.close()}
+            >
               Done
             </button>
           </div>

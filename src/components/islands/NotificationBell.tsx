@@ -23,6 +23,7 @@ type N = {
 function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<N[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const pop = useRef<HTMLDivElement>(null);
   const rm = typeof document !== 'undefined' && reduced();
 
@@ -30,6 +31,7 @@ function NotificationBell() {
     const r = await fetch(`/api/notifications?limit=${full ? 15 : 0}`)
       .then((x) => (x.ok ? x.json() : null))
       .catch(() => null);
+    if (full) setFailed(!r);
     if (!r) return;
     setUnread(r.unread);
     if (full) setItems(r.items);
@@ -147,7 +149,14 @@ function NotificationBell() {
             Mark all read
           </button>
         </header>
-        {items === null ? (
+        {items === null && failed ? (
+          <p className="flex items-center justify-between gap-2 p-3 text-sm text-muted" role="alert">
+            Could not load notifications.
+            <button type="button" className="btn btn-sm" onClick={() => refresh(true)}>
+              Try again
+            </button>
+          </p>
+        ) : items === null ? (
           <div className="grid gap-2 p-3" aria-hidden="true">
             <div className="skeleton h-12" />
             <div className="skeleton h-12" />

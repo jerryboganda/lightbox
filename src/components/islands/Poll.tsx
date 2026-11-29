@@ -32,7 +32,8 @@ const letter = (key: string, i: number) => (key.length <= 2 ? key : String.fromC
 
 function Poll({ mcqQid, pollId, compact = false }: PollProps) {
   const [v, setV] = useState<View | null>(null);
-  const [state, setState] = useState<'loading' | 'none' | 'ready'>('loading');
+  const [state, setState] = useState<'loading' | 'none' | 'ready' | 'failed'>('loading');
+  const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
   const [live, setLive] = useState('');
@@ -46,15 +47,25 @@ function Poll({ mcqQid, pollId, compact = false }: PollProps) {
       return;
     }
     fetch(`/api/polls?${q}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: View) => {
+      .then((r) => (r.status === 404 ? null : r.ok ? r.json() : Promise.reject()))
+      .then((d: View | null) => {
+        if (!d) return setState('none'); // no poll on this question
         setV(d);
         setState('ready');
       })
-      .catch(() => setState('none'));
-  }, [mcqQid, pollId]);
+      .catch(() => setState('failed'));
+  }, [mcqQid, pollId, tries]);
 
   if (state === 'none') return null;
+  if (state === 'failed')
+    return (
+      <p className="flex items-center gap-2 text-xs text-muted" role="alert">
+        The class poll did not load.
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTries((n) => n + 1)}>
+          Try again
+        </button>
+      </p>
+    );
   if (!v)
     return (
       <div className={`lb-poll${compact ? ' is-compact' : ''}`} aria-hidden="true">

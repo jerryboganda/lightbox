@@ -407,10 +407,11 @@ function save(userId: number, examId: number, s: Save): SaveResult {
 
   if (s.choice !== undefined) {
     if (e.mode === 'toacs') {
-      if (!GRADES.includes(s.choice as Grade)) return { error: 'Grade with got, partial or missed.', status: 400 };
-      choice = s.choice;
+      if (s.choice !== null && !GRADES.includes(s.choice as Grade))
+        return { error: 'Grade with got, partial or missed.', status: 400 };
+      choice = s.choice; // null takes a grade back
       correct = choice === 'got' ? 1 : choice === 'missed' ? 0 : null;
-      answered_at = now();
+      answered_at = choice ? now() : null;
     } else {
       const m = mcqByQid.get(s.item)!;
       if (s.choice !== null && !Object.hasOwn(m.options, s.choice)) return { error: 'Unknown option.', status: 400 };
@@ -601,15 +602,15 @@ export function toacsStations(e: ExamRow) {
   });
 }
 
-export function recent(userId: number, limit = 5) {
+export function recent(userId: number, limit = 5, offset = 0) {
   return (
     db
       .prepare(
         `SELECT e.id, e.mode, e.title, e.started_at, e.finished_at, e.score, e.total, e.time_limit, json_array_length(e.items) n,
                         (SELECT COUNT(*) FROM exam_answers a WHERE a.exam_id = e.id AND a.choice IS NOT NULL) answered
-                      FROM exams e WHERE e.user_id = ? ORDER BY e.started_at DESC, e.id DESC LIMIT ?`,
+                      FROM exams e WHERE e.user_id = ? ORDER BY e.started_at DESC, e.id DESC LIMIT ? OFFSET ?`,
       )
-      .all(userId, limit) as (Pick<
+      .all(userId, limit, offset) as (Pick<
       ExamRow,
       'id' | 'mode' | 'title' | 'started_at' | 'finished_at' | 'score' | 'total' | 'time_limit'
     > & { n: number; answered: number })[]

@@ -109,6 +109,24 @@ const cc = tab === 'moderation' ? commentCounts() : null;
 // AI review
 const aiStatus = AI_STATUS.find((s) => s === p.get('status')) ?? 'pending';
 const ac = tab === 'ai' ? aiCounts() : null;
+
+// Long lists show the newest few; "Show all" (?all=1) lifts the cap.
+const showAll = p.get('all') === '1';
+const CAP = showAll
+  ? { reports: 5000, comments: 5000, polls: 5000, ai: 5000 }
+  : { reports: 200, comments: 150, polls: 200, ai: 100 };
+const withAll = (() => {
+  const q = new URLSearchParams(p);
+  q.set('all', '1');
+  return `/admin?${q}`;
+})();
+const reports =
+  tab === 'moderation' && view === 'reports'
+    ? listReports({ status: rStatus, kind: rKind, type: rType }, CAP.reports)
+    : [];
+const comments = tab === 'moderation' && view === 'comments' ? listComments(cFilter, CAP.comments) : [];
+const polls = tab === 'polls' ? listPolls(undefined, CAP.polls) : [];
+const aiItems = tab === 'ai' ? listAiMcqs(aiStatus, CAP.ai) : [];
 ---
 
 <App title="Admin" wide>
@@ -216,13 +234,15 @@ const ac = tab === 'ai' ? aiCounts() : null;
               </form>
             </div>
             <div class="reveal" style="--i:4">
-              <AdminReports
-                client:idle
-                reports={listReports({ status: rStatus, kind: rKind, type: rType })}
-                status={rStatus}
-                now={t}
-                me={me.username}
-              />
+              <AdminReports client:idle reports={reports} status={rStatus} now={t} me={me.username} />
+              {reports.length >= CAP.reports && !showAll && (
+                <p class="mt-3 text-sm text-muted">
+                  Showing the newest {CAP.reports}.{' '}
+                  <a href={withAll} class="text-accent hover:underline">
+                    Show all
+                  </a>
+                </p>
+              )}
             </div>
           </>
         ) : (
@@ -240,10 +260,18 @@ const ac = tab === 'ai' ? aiCounts() : null;
                   </a>
                 ))}
               </div>
-              <p class="text-xs text-faint">Newest first · up to 150</p>
+              <p class="text-xs text-faint">Newest first</p>
             </div>
             <div class="reveal" style="--i:4">
-              <AdminComments client:idle comments={listComments(cFilter)} filter={cFilter} now={t} me={me.username} />
+              <AdminComments client:idle comments={comments} filter={cFilter} now={t} me={me.username} />
+              {comments.length >= CAP.comments && !showAll && (
+                <p class="mt-3 text-sm text-muted">
+                  Showing the newest {CAP.comments}.{' '}
+                  <a href={withAll} class="text-accent hover:underline">
+                    Show all
+                  </a>
+                </p>
+              )}
             </div>
           </>
         )}
@@ -252,7 +280,15 @@ const ac = tab === 'ai' ? aiCounts() : null;
 
     {tab === 'polls' && (
       <div class="reveal" style="--i:2">
-        <AdminPolls client:idle polls={listPolls()} now={t} />
+        <AdminPolls client:idle polls={polls} now={t} />
+        {polls.length >= CAP.polls && !showAll && (
+          <p class="mt-3 text-sm text-muted">
+            Showing the newest {CAP.polls}.{' '}
+            <a href={withAll} class="text-accent hover:underline">
+              Show all
+            </a>
+          </p>
+        )}
       </div>
     )}
 
@@ -283,7 +319,15 @@ const ac = tab === 'ai' ? aiCounts() : null;
           </span>
         </div>
         <div class="reveal" style="--i:3">
-          <AdminAiQueue client:idle items={listAiMcqs(aiStatus)} status={aiStatus} now={t} />
+          <AdminAiQueue client:idle items={aiItems} status={aiStatus} now={t} />
+          {aiItems.length >= CAP.ai && !showAll && (
+            <p class="mt-3 text-sm text-muted">
+              Showing the newest {CAP.ai}.{' '}
+              <a href={withAll} class="text-accent hover:underline">
+                Show all
+              </a>
+            </p>
+          )}
         </div>
         {aiStatus === 'pending' && <AdminAiBulk client:visible topics={bulkTopics()} />}
         <AiQuality />

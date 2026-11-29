@@ -127,6 +127,7 @@ test('discuss a fact: post, edit, get a reply and an upvote, follow the notifica
 });
 
 test('report a fact once per kind from its page', async ({ page }, info) => {
+  page.on('dialog', (d) => d.accept()); // confirms the new "are you sure" prompts
   const fact = (await factIds(page))[info.project.name === 'mobile' ? 41 : 40];
   await page.goto(`/facts/${fact}`);
   await hydrated(page, 'ReportButton');

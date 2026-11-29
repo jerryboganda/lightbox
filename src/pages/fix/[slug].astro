@@ -263,6 +263,7 @@ const back = `/fix/${t.slug}`;
 </App>
 
 <script>
+  import { toast } from '../../scripts/toast';
   function init() {
     const learn = document.querySelector<HTMLButtonElement>('[data-fix-learn]');
     if (learn)
@@ -280,7 +281,7 @@ const back = `/fix/${t.slug}`;
           );
         else {
           learn.disabled = false;
-          learn.title = 'Could not add the cards. Try again.';
+          toast('Could not add the cards. Check your connection and try again.', 'bad');
         }
       };
     const quiz = document.querySelector<HTMLButtonElement>('[data-fix-quiz]');

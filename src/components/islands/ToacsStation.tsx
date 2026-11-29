@@ -126,6 +126,7 @@ function ToacsStation(p: Props) {
   const model = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
   const grading = useRef(false); // a ref, so two quick key presses cannot both grade
+  const reopen = useRef(false);
   const refocus = useRef(false);
   const s = p.stations[i];
 
@@ -138,7 +139,9 @@ function ToacsStation(p: Props) {
   useEffect(() => {
     t0.current = performance.now();
     setLeft(p.seconds);
-    setRevealed(false);
+    // A graded station, or one whose grade was just undone, opens with its answer, ready to grade again.
+    setRevealed(reopen.current || !!grades[p.stations[i].file]);
+    reopen.current = false;
     setZoom(null);
     setSuggest(null);
     if (answer.current) answer.current.value = '';
@@ -169,25 +172,40 @@ function ToacsStation(p: Props) {
     return () => clearInterval(t);
   }, [revealed, i, reveal]);
 
-  const grade = async (g: Grade) => {
+  const save = (item: string, choice: Grade | null, pos: number) =>
+    fetch(`/api/exams/${p.id}/answer`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ item, choice, ms: choice ? Math.round(used.current) : 0, pos }),
+    }).catch(() => null);
+  // Ends the session; a failed request says so and offers to try again.
+  const finish = async (): Promise<void> => {
+    setBusy(true);
+    const r = await fetch(`/api/exams/${p.id}/finish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }).catch(() => null);
+    if (r?.ok) return navigate(location.pathname, { history: 'replace' });
+    setBusy(false);
+    toast('Could not finish the session. Check your connection.', 'bad', { label: 'Try again', run: finish });
+  };
+  const go = (k: number) => {
+    if (k < 0 || k >= p.stations.length || k === i || busy) return;
+    setI(k);
+  };
+  const grade = async (g: Grade): Promise<void> => {
     if (!revealed || grading.current) return;
     grading.current = true;
     setBusy(true);
     const inPanel = !!model.current?.contains(document.activeElement); // the revealed panel is about to unmount
-    const r = await fetch(`/api/exams/${p.id}/answer`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        item: s.file,
-        choice: g,
-        ms: Math.round(used.current),
-        pos: Math.min(i + 1, p.stations.length - 1),
-      }),
-    }).catch(() => null);
+    const at = i,
+      was = grades[s.file] ?? null;
+    const r = await save(s.file, g, Math.min(i + 1, p.stations.length - 1));
     if (!r?.ok) {
       grading.current = false;
       setBusy(false);
-      toast('Could not save that grade. Try again.', 'bad');
+      toast('Could not save that grade.', 'bad', { label: 'Try again', run: () => grade(g) });
       return;
     }
     const all = { ...grades, [s.file]: g };
@@ -195,19 +213,27 @@ function ToacsStation(p: Props) {
     navigator.vibrate?.(8);
     const next = p.stations.findIndex((x, k) => k > i && !all[x.file]);
     const any = next >= 0 ? next : p.stations.findIndex((x) => !all[x.file]);
-    if (any >= 0) {
-      refocus.current = inPanel;
-      setI(any);
-      setBusy(false);
-      grading.current = false;
-      return;
-    }
-    await fetch(`/api/exams/${p.id}/finish`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    }).catch(() => null);
-    navigate(location.pathname, { history: 'replace' });
+    grading.current = false;
+    if (any < 0) return finish();
+    refocus.current = inPanel;
+    setI(any);
+    setBusy(false);
+    // A mis-tapped grade is one tap from being taken back.
+    toast(`Station ${at + 1}: ${GRADES.find(([x]) => x === g)![1]}`, 'ok', {
+      label: 'Undo',
+      run: async () => {
+        const u = await save(p.stations[at].file, was, at);
+        if (!u?.ok) return toast('Could not undo that grade.', 'bad');
+        setGrades((gs) => {
+          const n = { ...gs };
+          if (was) n[p.stations[at].file] = was;
+          else delete n[p.stations[at].file];
+          return n;
+        });
+        reopen.current = true;
+        setI(at);
+      },
+    });
   };
 
   useEffect(() => {
@@ -219,6 +245,20 @@ function ToacsStation(p: Props) {
         reveal();
       } else if (revealed && ['1', '2', '3'].includes(e.key)) grade(GRADES[Number(e.key) - 1][0]);
       else if (e.key === 'z' || e.key === 'Z') setZoom((z) => (z ? null : { x: 50, y: 50 }));
+      else if (zoom && e.key.startsWith('Arrow')) {
+        // Zoomed: the arrows pan the image.
+        e.preventDefault();
+        const d = 8,
+          clamp = (v: number) => Math.max(0, Math.min(100, v));
+        setZoom(
+          (z) =>
+            z && {
+              x: clamp(z.x + (e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0)),
+              y: clamp(z.y + (e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0)),
+            },
+        );
+      } else if (e.key === 'ArrowLeft') go(i - 1);
+      else if (e.key === 'ArrowRight') go(i + 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -274,9 +314,43 @@ function ToacsStation(p: Props) {
       <aside className="ts-side" aria-label="Station">
         <ol className="ts-dots" aria-label={`${done} of ${p.stations.length} stations graded`}>
           {p.stations.map((x, k) => (
-            <li key={x.file} data-g={grades[x.file]} aria-current={k === i ? 'step' : undefined} />
+            <li key={x.file} data-g={grades[x.file]} aria-current={k === i ? 'step' : undefined}>
+              <button
+                type="button"
+                onClick={() => go(k)}
+                aria-label={`Station ${k + 1}${grades[x.file] ? `, graded ${grades[x.file]}` : ''}`}
+              />
+            </li>
           ))}
         </ol>
+        <div className="mt-2 flex items-center gap-1 text-xs">
+          <button type="button" className="btn btn-sm btn-ghost !px-2" onClick={() => go(i - 1)} disabled={i === 0}>
+            Previous
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost !px-2"
+            onClick={() => go(i + 1)}
+            disabled={i === p.stations.length - 1}
+          >
+            {grades[s.file] ? 'Next' : 'Skip'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost ml-auto !px-2"
+            disabled={busy}
+            onClick={() => {
+              const left = p.stations.length - done;
+              if (
+                !left ||
+                confirm(`Finish now? ${left} ungraded station${left === 1 ? '' : 's'} will count as missed.`)
+              )
+                finish();
+            }}
+          >
+            Finish
+          </button>
+        </div>
         <div className="mt-4 flex items-center gap-4">
           <div
             className="relative grid h-[68px] w-[68px] shrink-0 place-items-center"

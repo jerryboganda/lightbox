@@ -460,6 +460,17 @@
     opacity var(--d2),
     transform var(--d2) var(--ease);
 }
+.lb-toast:has(.lb-toast-act) {
+  pointer-events: auto;
+}
+.lb-toast-act {
+  margin-left: 0.6rem;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 2rem;
+}
 .lb-toast.t-ok {
   border-color: color-mix(in oklab, var(--ok) 45%, transparent);
 }

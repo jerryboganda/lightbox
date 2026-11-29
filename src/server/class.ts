@@ -419,6 +419,17 @@ export const openPolls = (limit = 6) =>
   db
     .prepare(`SELECT p.* ${OPEN_POLLS} ORDER BY p.item_type = 'custom' DESC, p.created_at DESC LIMIT ?`)
     .all(now(), now() - 14 * DAY, limit) as PollRow[];
+/** Every poll with a vote or a question of its own, newest first, marked open or closed (the polls page). */
+export const allPolls = () =>
+  (
+    db
+      .prepare(
+        `SELECT p.* FROM polls p WHERE p.item_type = 'custom' OR EXISTS (SELECT 1 FROM poll_votes v WHERE v.poll_id = p.id)
+         ORDER BY p.created_at DESC LIMIT 500`,
+      )
+      .all() as PollRow[]
+  ).map((p) => ({ ...p, open: !p.closed && (p.closes_at === null || p.closes_at > now()) }));
+
 /** Open polls this person has not voted in yet (Home nudge). */
 export const unvotedPolls = (uid: number) =>
   (

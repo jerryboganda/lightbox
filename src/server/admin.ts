@@ -256,6 +256,14 @@ export function announce(actorId: number, body: unknown, everyone: unknown): Res
   return { id };
 }
 
+/** Undoes a take-down: the announcement is back on dashboards. Nobody is notified again. */
+export function restoreAnnouncement(actorId: number, id: number): Result<{ ok: true }> {
+  if (!db.prepare('UPDATE announcements SET active = 1 WHERE id = ? AND active = 0').run(id).changes)
+    return { error: 'Announcement not found.', status: 404 };
+  audit(actorId, 'announcement.restore', `#${id}`);
+  return { ok: true };
+}
+
 export function hideAnnouncement(actorId: number, id: number): Result<{ ok: true }> {
   if (!db.prepare('UPDATE announcements SET active = 0 WHERE id = ? AND active = 1').run(id).changes)
     return { error: 'Announcement not found.', status: 404 };
@@ -400,7 +408,7 @@ export function resolveReport(
   status: unknown,
   resolution: unknown,
 ): Result<{ status: string; resolution: string; resolvedAt: number }> {
-  if (status !== 'accepted' && status !== 'rejected' && status !== 'fixed')
+  if (status !== 'accepted' && status !== 'rejected' && status !== 'fixed' && status !== 'open')
     return { error: 'Choose accept, reject or mark fixed.' };
   const note = text(resolution ?? '', 1000, 0);
   if (note === null) return { error: 'Keep the note to 1000 characters.' };
@@ -411,6 +419,12 @@ export function resolveReport(
   if (r.status === status) return { error: `This report is already ${status}.` };
   const t = now(),
     res = note || r.resolution; // an empty note keeps the earlier one (accepted, then fixed)
+  if (status === 'open') {
+    // Reopening (or undoing a decision) is quiet: the reporter already heard, and hears again on the next decision.
+    db.prepare('UPDATE reports SET status = ?, resolved_by = NULL, resolved_at = NULL WHERE id = ?').run(status, id);
+    audit(actorId, 'report.reopen', `#${id} ${r.item_type} ${r.item_id}`);
+    return { status, resolution: res, resolvedAt: 0 };
+  }
   db.prepare('UPDATE reports SET status = ?, resolution = ?, resolved_by = ?, resolved_at = ? WHERE id = ?').run(
     status,
     res,
@@ -551,14 +565,14 @@ export interface PollRow {
   creator: string | null;
   mcq: { qid: string; key: string; href: string } | null;
 }
-export function listPolls(id?: number): PollRow[] {
+export function listPolls(id?: number, limit = 200): PollRow[] {
   const t = now();
   const rows = db
     .prepare(
       `SELECT p.id, p.item_type, p.item_id, p.question, p.options, p.created_at, p.closes_at, p.closed, u.username creator
-    FROM polls p LEFT JOIN users u ON u.id = p.created_by ${id ? 'WHERE p.id = ?' : ''} ORDER BY p.created_at DESC LIMIT 200`,
+    FROM polls p LEFT JOIN users u ON u.id = p.created_by ${id ? 'WHERE p.id = ?' : ''} ORDER BY p.created_at DESC LIMIT ?`,
     )
-    .all(...(id ? [id] : [])) as Row[];
+    .all(...(id ? [id] : []), limit) as Row[];
   const votes = new Map<number, Map<string, number>>();
   for (const v of db
     .prepare(
@@ -620,7 +634,7 @@ export function createPoll(actorId: number, b: Row): Result<{ poll: PollRow }> {
   );
   audit(actorId, 'poll.create', `#${id} ${clip(q, 80)}`);
   if (b.announce === true)
-    notify('all', { kind: 'poll', title: 'New class poll', body: q, href: `/class#poll-${id}` }, actorId);
+    notify('all', { kind: 'poll', title: 'New class poll', body: q, href: `/class/polls#poll-${id}` }, actorId);
   return { poll: listPolls(id)[0] };
 }
 

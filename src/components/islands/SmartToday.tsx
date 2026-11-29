@@ -155,7 +155,15 @@ function SmartToday({ initial }: { initial: Plan }) {
       </div>
       {plan.steps.length === 0 ? (
         <p className="px-5 py-6 text-sm text-muted">
-          Nothing is due and every card is learned. Try a timed exam or the TOACS stations.
+          Nothing is due and every card is learned. Try a{' '}
+          <a href="/practice/builder?mode=exam" className="text-accent hover:underline">
+            timed exam
+          </a>{' '}
+          or the{' '}
+          <a href="/practice/toacs" className="text-accent hover:underline">
+            TOACS stations
+          </a>
+          .
         </p>
       ) : (
         <ol className="divide-y divide-line">

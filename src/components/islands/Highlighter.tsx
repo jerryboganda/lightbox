@@ -223,6 +223,7 @@ function Highlighter() {
   const [edit, setEdit] = useState<{ id: number; phone: boolean; focusNote: boolean } | null>(null);
   const [note, setNote] = useState('');
   const [noteState, setNoteState] = useState('');
+  const cardDirty = useRef(false);
   const [card, setCard] = useState<{
     front: string;
     back: string;
@@ -521,6 +522,7 @@ function Highlighter() {
     const s = selRef.current;
     if (!s) return;
     clearSel();
+    cardDirty.current = false;
     setCard({ front: s.quote, back: '', factId: s.factId, path: location.pathname, loading: !!s.factId });
     if (s.factId)
       factSource(s.factId).then((src) =>
@@ -624,18 +626,42 @@ function Highlighter() {
     hls.current.delete(h.id);
     closeEditor();
     const r = await fetch(`/api/highlights?id=${h.id}`, { method: 'DELETE' }).catch(() => null);
+    // Puts a highlight back on the page under its (possibly new) id.
+    const rewrap = (x: Hl) => {
+      const root = mainEl(),
+        i = root ? locate(stream(root).text, x) : -1;
+      if (!root || i < 0) return;
+      wrap(root, i, i + x.quote.length, x.id, x.color);
+      hls.current.set(x.id, x);
+      decorate(x.id, x.note);
+    };
     if (r?.ok) {
       setLive('Highlight removed.');
-      toast('Highlight removed', 'ok');
+      toast('Highlight removed', 'ok', {
+        label: 'Undo',
+        run: async () => {
+          const back = await fetch('/api/highlights', {
+            method: 'POST',
+            headers: JSON_HEADERS,
+            body: JSON.stringify({
+              path: location.pathname,
+              quote: h.quote,
+              prefix: h.prefix,
+              suffix: h.suffix,
+              color: h.color,
+              note: h.note,
+              factId: h.factId,
+            }),
+          }).catch(() => null);
+          const j = back?.ok ? ((await back.json()) as { id: number }) : null;
+          if (!j) return toast("Couldn't put the highlight back.", 'bad');
+          rewrap({ ...h, id: j.id });
+          setLive('Highlight restored.');
+        },
+      });
       return;
     }
-    const root = mainEl(),
-      i = root ? locate(stream(root).text, h) : -1;
-    if (root && i >= 0) {
-      wrap(root, i, i + h.quote.length, h.id, h.color);
-      hls.current.set(h.id, h);
-      decorate(h.id, h.note);
-    }
+    rewrap(h);
     toast("Couldn't remove the highlight.", 'bad');
   };
 
@@ -817,8 +843,12 @@ function Highlighter() {
         className="lb-dialog"
         aria-labelledby="lb-card-h"
         onClose={() => setCard(null)}
+        onCancel={(e) => {
+          if (cardDirty.current && !confirm('Discard what you typed?')) e.preventDefault();
+        }}
         onClick={(e) => {
-          if (e.target === dlg.current) dlg.current.close();
+          // A click outside closes it only when nothing typed would be lost.
+          if (e.target === dlg.current && !cardDirty.current) dlg.current.close();
         }}
       >
         {card && (
@@ -845,7 +875,10 @@ function Highlighter() {
                   required
                   maxLength={1000}
                   value={card.front}
-                  onChange={(e) => setCard({ ...card, front: e.target.value })}
+                  onChange={(e) => {
+                    cardDirty.current = true;
+                    setCard({ ...card, front: e.target.value });
+                  }}
                 />
               </label>
               <label>
@@ -859,7 +892,10 @@ function Highlighter() {
                   placeholder={
                     card.loading ? 'Loading the fact statement…' : 'The answer, in your words or from the source'
                   }
-                  onChange={(e) => setCard({ ...card, back: e.target.value })}
+                  onChange={(e) => {
+                    cardDirty.current = true;
+                    setCard({ ...card, back: e.target.value });
+                  }}
                 />
               </label>
             </div>

@@ -1,0 +1,25 @@
+---
+// Any address with no page. Signed-in members get the app around it; others see the sign-in link.
+import App from '../layouts/App.astro';
+import Base from '../layouts/Base.astro';
+import NotFound from '../components/NotFound.astro';
+---
+
+{
+  Astro.locals.user ? (
+    <App title="Page not found">
+      <NotFound what="Page" back="/" backLabel="Home" />
+    </App>
+  ) : (
+    <Base title="Page not found">
+      <main class="grid min-h-dvh place-items-center p-6 text-center">
+        <div>
+          <h1 class="text-2xl font-medium">Page not found</h1>
+          <a href="/login" class="btn btn-primary mt-4">
+            Sign in
+          </a>
+        </div>
+      </main>
+    </Base>
+  )
+}

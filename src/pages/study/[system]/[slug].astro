@@ -13,7 +13,17 @@ import Thread from '../../../components/islands/Thread';
 import AiGenerate from '../../../components/islands/AiGenerate';
 import TopicAids, { type Aid, type AidKind } from '../../../components/islands/TopicAids';
 import { aiEnabled, cachedAid, myVote } from '../../../server/ai';
-import { cardByFact, factById, mcqs, topics, topicBySlug, SYSTEMS, LABELS, isEditionClash } from '../../../lib/data';
+import {
+  cardByFact,
+  factById,
+  mcqs,
+  topics,
+  topicBySlug,
+  SYSTEMS,
+  LABELS,
+  isEditionClash,
+  systemOrder,
+} from '../../../lib/data';
 import { deckStatus, factStates, visitPos, type FactState } from '../../../server/progress';
 import { compareWith } from '../../../server/study';
 import { isPlayable } from '../../../lib/quiz';
@@ -70,6 +80,9 @@ const siblings = topics.filter((x) => x.system === system).sort((a, b) => a.titl
 const idx = siblings.findIndex((x) => x.slug === slug);
 const prev = siblings[idx - 1],
   next = siblings[idx + 1];
+// After the last topic of a system, the walk continues into the next system that has notes.
+const order = systemOrder.filter((s) => topics.some((x) => x.system === s));
+const nextSystem = order[order.indexOf(system!) + 1];
 const anchor = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const counts = ['cited', 'agreed', 'unchecked', 'disputed']
   .map((l) => [l, fs.filter((f) => f.label === l).length] as const)
@@ -349,15 +362,29 @@ for (const k of AID_KINDS) {
             <span class="mt-1 block truncate">{prev.title}</span>
           </a>
         ) : (
-          <span></span>
+          <a href={`/study/${system}`} class="panel lift p-4">
+            <span class="flex items-center gap-1 text-xs text-faint">
+              <Icon name="ArrowLeft" size={13} />
+              All topics
+            </span>
+            <span class="mt-1 block truncate">{SYSTEMS[t.system].label}</span>
+          </a>
         )}
-        {next && (
+        {next ? (
           <a href={`/study/${system}/${next.slug}`} class="panel lift p-4 text-right">
             <span class="flex items-center justify-end gap-1 text-xs text-faint">
               Next
               <Icon name="ArrowRight" size={13} />
             </span>
             <span class="mt-1 block truncate">{next.title}</span>
+          </a>
+        ) : (
+          <a href={nextSystem ? `/study/${nextSystem}` : '/study'} class="panel lift p-4 text-right">
+            <span class="flex items-center justify-end gap-1 text-xs text-faint">
+              {nextSystem ? 'Next system' : 'All systems'}
+              <Icon name="ArrowRight" size={13} />
+            </span>
+            <span class="mt-1 block truncate">{nextSystem ? SYSTEMS[nextSystem].label : 'Study'}</span>
           </a>
         )}
       </nav>
@@ -437,6 +464,7 @@ for (const k of AID_KINDS) {
 
 <script>
   import { reduced } from '../../../scripts/motion';
+  import { toast } from '../../../scripts/toast';
   function toc() {
     const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] a')];
     if (!links.length) return;
@@ -522,7 +550,7 @@ for (const k of AID_KINDS) {
       if (r?.ok) location.assign(`/practice/cards?topic=${encodeURIComponent(slug)}`);
       else {
         b.disabled = false;
-        b.title = 'Could not add the cards. Try again.';
+        toast('Could not add the cards. Check your connection and try again.', 'bad');
       }
     };
   }

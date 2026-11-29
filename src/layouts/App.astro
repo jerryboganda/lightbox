@@ -22,6 +22,7 @@ const NAV = [
   { href: '/', label: 'Home', icon: 'LayoutDashboard', group: 'Learn' },
   { href: '/study', label: 'Study', icon: 'BookOpenText', group: 'Learn' },
   { href: '/facts', label: 'Facts', icon: 'ListFilter', group: 'Learn' },
+  { href: '/sources', label: 'Sources', icon: 'FileText', group: 'Learn' },
   { href: '/atlas', label: 'Atlas', icon: 'Images', group: 'Learn' },
   { href: '/practice', label: 'Practice', icon: 'Target', group: 'Train' },
   { href: '/analytics', label: 'Analytics', icon: 'ChartNoAxesCombined', group: 'Train' },
@@ -153,9 +154,21 @@ const SHORTCUTS: [string, [string, string][]][] = [
 
     <div class="col">
       <header class="topbar">
-        <a href="/" class="mobile-brand" aria-label="Lightbox home">
-          <Logo />
-        </a>
+        {!crumbs.some((c) => c.href) && (
+          <a href="/" class="mobile-brand" aria-label="Lightbox home">
+            <Logo />
+          </a>
+        )}
+        {/* Phones hide the breadcrumbs, so the parent page gets its own back link. */}
+        {crumbs.some((c) => c.href) && (
+          <a
+            href={crumbs.findLast((c) => c.href)!.href}
+            class="btn btn-sm btn-ghost !px-2 md:!hidden"
+            aria-label={`Back to ${crumbs.findLast((c) => c.href)!.label}`}
+          >
+            <Icon name="ArrowLeft" size={18} />
+          </a>
+        )}
         <nav aria-label="Breadcrumb" class="min-w-0 flex-1">
           <ol class="flex items-center gap-2 text-sm min-w-0">
             {crumbs.map((c) => (

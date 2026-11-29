@@ -465,6 +465,15 @@ input[type='range']:disabled {
   background: var(--line);
   transition: background-color var(--d2);
 }
+.ts-dots li {
+  position: relative;
+}
+/* The dot is thin; its button reaches a finger-sized area around it. */
+.ts-dots button {
+  position: absolute;
+  inset: -10px 0;
+  cursor: pointer;
+}
 .ts-dots li[data-g='got'] {
   background: var(--ok);
 }

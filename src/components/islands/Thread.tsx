@@ -151,6 +151,7 @@ function Thread({ itemType, itemId, title = 'Discussion', compact = false }: Thr
   const [open, setOpen] = useState(!compact);
   const [reply, setReply] = useState<number | null>(null);
   const [edit, setEdit] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Record<number, string>>({}); // an edit that failed to save, kept for another try
   const [armed, setArmed] = useState<number | null>(null);
   const [more, setMore] = useState<Set<number>>(new Set());
   const [report, setReport] = useState<ReportTarget | null>(null);
@@ -259,6 +260,8 @@ function Thread({ itemType, itemId, title = 'Discussion', compact = false }: Thr
       return true;
     } catch (e) {
       patch(c.id, { body: c.body, editedAt: c.editedAt });
+      setDraft((d) => ({ ...d, [c.id]: body }));
+      setEdit(c.id); // the editor comes back with the text, so nothing typed is lost
       toast((e as Error).message, 'bad');
       return false;
     }
@@ -355,10 +358,13 @@ function Thread({ itemType, itemId, title = 'Discussion', compact = false }: Thr
                 label="Edit your comment"
                 placeholder="Edit your comment"
                 submit="Save"
-                initial={c.body}
+                initial={draft[c.id] ?? c.body}
                 autoFocus
                 onSubmit={(b) => save(c, b)}
-                onCancel={() => setEdit(null)}
+                onCancel={() => {
+                  setDraft(({ [c.id]: _gone, ...d }) => d);
+                  setEdit(null);
+                }}
               />
             </div>
           ) : (

@@ -23,6 +23,11 @@ const SECURITY: Record<string, string> = {
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
 };
 
+// Shown when a page fails: plain HTML (the layout may be what failed), with a way back.
+const ERROR_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Something went wrong · Lightbox</title>
+<style>body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;background:#0b0f14;color:#e6edf3;text-align:center}a{color:#22d3ee;margin:0 .6rem}</style></head>
+<body><main><h1 style="font-size:1.4rem;font-weight:500">Something went wrong</h1><p>The problem has been logged.</p><p><a href="javascript:location.reload()">Try again</a><a href="/">Go home</a></p></main></body></html>`;
+
 let booted: Promise<void> | null = null;
 const lastSeen = new Map<number, number>();
 
@@ -84,10 +89,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     });
     res = path.startsWith('/api/')
       ? Response.json({ error: 'Something went wrong. Try again.' }, { status: 500 })
-      : new Response('Something went wrong. Try again.', {
-          status: 500,
-          headers: { 'content-type': 'text/plain; charset=utf-8' },
-        });
+      : new Response(ERROR_PAGE, { status: 500, headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
   observe(route, ctx.request.method, res.status, performance.now() - t0, user?.id ?? null);
   return done(res);

@@ -327,7 +327,7 @@ describe('polls', () => {
       { key: 'A', label: 'Sat', n: 0 },
       { key: 'B', label: 'Sun', n: 0 },
     ]);
-    expect(notes(id('amna')).at(-1)).toMatchObject({ kind: 'poll', href: `/class#poll-${p.id}` });
+    expect(notes(id('amna')).at(-1)).toMatchObject({ kind: 'poll', href: `/class/polls#poll-${p.id}` });
     db.prepare(
       "INSERT INTO poll_votes (poll_id, user_id, choice, created_at) VALUES (?, ?, 'B', ?), (?, ?, 'B', ?)",
     ).run(p.id, id('amna'), now(), p.id, me().id, now());

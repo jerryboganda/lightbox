@@ -30,6 +30,11 @@ if (!(window as any).lbAdmin) {
       if (b.disabled) return;
       b.disabled = true;
       const notify = (f.elements.namedItem('notify') as HTMLInputElement).checked;
+      // A notification to everyone cannot be called back, so it is confirmed first.
+      if (notify && !confirm('Post this and notify everyone? Notifications cannot be taken back.')) {
+        b.disabled = false;
+        return;
+      }
       try {
         await send('/api/admin/announcements', 'POST', {
           body: (f.elements.namedItem('body') as HTMLTextAreaElement).value,
@@ -49,8 +54,15 @@ if (!(window as any).lbAdmin) {
     if (!b || b.disabled) return;
     b.disabled = true;
     try {
-      await send(`/api/admin/announcements/${b.dataset.annHide}`, 'DELETE');
-      toast('Taken down.', 'ok');
+      const id = b.dataset.annHide;
+      await send(`/api/admin/announcements/${id}`, 'DELETE');
+      toast('Taken down.', 'ok', {
+        label: 'Undo',
+        run: () =>
+          send(`/api/admin/announcements/${id}`, 'POST')
+            .then(() => refresh())
+            .catch(fail),
+      });
       await refresh();
     } catch (err) {
       fail(err);

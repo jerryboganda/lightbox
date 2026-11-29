@@ -12,6 +12,15 @@ const toacs = async (page: Page, baseURL: string, form: Record<string, string>) 
   expect(r.status()).toBe(303);
   return Number(r.headers().location.match(/\/practice\/toacs\/(\d+)$/)![1]);
 };
+// Keys pressed before an island hydrates are lost; wait for it.
+const hydrated = (page: Page, name: string) =>
+  page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll('astro-island')].some(
+        (i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr'),
+      ),
+    name,
+  );
 const visible = (page: Page, name: RegExp) => page.getByRole('button', { name }).filter({ visible: true }).first();
 const watchErrors = (page: Page) => {
   const errors: string[] = [];
@@ -61,6 +70,7 @@ test('a timed exam autosaves, resumes where you left off and submits to a review
   const id = await exam(page, { mode: 'exam', perQuestion: 60 });
   await page.goto(`/practice/exam/${id}`);
   await expect(page.getByRole('timer').filter({ visible: true }).first()).toHaveText(/[45]:\d\d/);
+  await hydrated(page, 'ExamPlayer');
   await Promise.all([page.waitForResponse((r) => r.url().endsWith('/answer') && r.ok()), page.keyboard.press('1')]);
   await expect(page.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: /^Flag/ }).click();

@@ -66,8 +66,9 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
     setRunning(false);
     ac.current = null;
     toast(
-      `${plural(added, 'question')} added to the review queue${failed ? ` · ${failed} topic${failed === 1 ? '' : 's'} failed` : ''}. Reload to review them.`,
+      `${plural(added, 'question')} added to the review queue${failed ? ` · ${failed} topic${failed === 1 ? '' : 's'} failed` : ''}.`,
       added ? 'ok' : 'bad',
+      added ? { label: 'Review now', run: () => location.reload() } : undefined,
     );
   }
 

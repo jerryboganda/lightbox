@@ -82,8 +82,12 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget | null;
       className="lb-dialog"
       aria-labelledby={`${id}-h`}
       onClose={onClose}
+      onCancel={(e) => {
+        if (body.trim() && !confirm('Discard what you typed?')) e.preventDefault();
+      }}
       onClick={(e) => {
-        if (e.target === dlg.current) dlg.current.close();
+        // A click outside closes it only when nothing would be lost.
+        if (e.target === dlg.current && !body.trim()) dlg.current.close();
       }}
       data-no-highlight
     >

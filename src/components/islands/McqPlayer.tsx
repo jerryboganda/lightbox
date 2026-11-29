@@ -20,6 +20,8 @@ import LoadError from './LoadError';
 import Thread from './Thread';
 import Poll from './Poll';
 import { calm } from './calm';
+import SetEnd from './SetEnd';
+import { toast } from '../../scripts/toast';
 
 type Mcq = {
   qid: string;
@@ -68,6 +70,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
   const [hist, setHist] = useState<Map<string, Attempt>>(new Map());
   // Mistakes due when the page opened; a snapshot so answering one does not pull it out from under the student.
   const [due, setDue] = useState<string[]>([]);
+  const [unsaved, setUnsaved] = useState(false); // the last answer did not reach the server
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [paper, setPaper] = useState('all');
   const [set, setSet] = useState<string>('keyed');
@@ -168,6 +171,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       return;
     }
     setChecked(true);
+    setUnsaved(false);
     const r = await fetch('/api/mcq/attempt', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -184,12 +188,32 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       setHist((h) => new Map(h).set(m.qid, { qid: m.qid, choice: pick, correct: r.correct }));
       if (r.correct === 1) navigator.vibrate?.(12);
       else if (r.correct === 0) navigator.vibrate?.([20, 40, 20]);
-    }
+    } else setUnsaved(true);
   }, [m, pick, conf]);
 
   const dismiss = useCallback(async (qid: string) => {
-    const r = await fetch(`/api/mistakes?qid=${encodeURIComponent(qid)}`, { method: 'DELETE' }).catch(() => null);
-    if (r?.ok) setDismissed((d) => new Set(d).add(qid));
+    const r = await fetch(`/api/mistakes?qid=${encodeURIComponent(qid)}`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+    }).catch(() => null);
+    if (!r?.ok) return toast('Could not remove it from your mistakes.', 'bad');
+    setDismissed((d) => new Set(d).add(qid));
+    toast('Removed from your mistakes.', 'ok', {
+      label: 'Undo',
+      run: async () => {
+        const u = await fetch('/api/mistakes', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ qid }),
+        }).catch(() => null);
+        if (!u?.ok) return toast('Could not put it back.', 'bad');
+        setDismissed((d) => {
+          const n = new Set(d);
+          n.delete(qid);
+          return n;
+        });
+      },
+    });
   }, []);
 
   useEffect(() => {
@@ -464,7 +488,15 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                       contested={isContested(m.verdict)}
                     />
                   )}
-                  {m.key && pick && pick !== m.key && (
+                  {unsaved && (
+                    <p className="flex flex-wrap items-center gap-2 text-xs text-bad" role="alert">
+                      This answer was not saved, so it is not in your history or mistakes.
+                      <button type="button" className="btn btn-sm" onClick={check}>
+                        Save again
+                      </button>
+                    </p>
+                  )}
+                  {m.key && pick && pick !== m.key && !unsaved && (
                     <p className="text-xs text-faint">
                       Added to your mistakes. It comes back tomorrow, then after 3, 7 and 21 days.
                     </p>
@@ -517,18 +549,29 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                 <button type="button" className="btn btn-primary ml-auto" onClick={check}>
                   Check answer
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary ml-auto"
-                  onClick={() => go(1)}
-                  disabled={i >= list.length - 1}
-                >
+              ) : i < list.length - 1 ? (
+                <button type="button" className="btn btn-primary ml-auto" onClick={() => go(1)}>
                   Next question
                   <ArrowRight size={16} />
                 </button>
-              )}
+              ) : null}
             </div>
+            {checked && i >= list.length - 1 && (
+              <SetEnd
+                answered={list.filter((x) => hist.has(x.qid)).length}
+                total={list.length}
+                right={list.filter((x) => hist.get(x.qid)?.correct === 1).length}
+                onRestart={() => go(-list.length)}
+                onShuffle={() => {
+                  setShuffle(true);
+                  setSeed((Date.now() % 100000) + 1);
+                }}
+                links={[
+                  ...(set !== 'mistakes' ? [{ href: '/practice/mcq?set=mistakes', label: 'Mistakes due' }] : []),
+                  { href: '/practice/builder', label: 'Build a quiz' },
+                ]}
+              />
+            )}
           </motion.article>
         </AnimatePresence>
       )}

@@ -1,19 +1,18 @@
 ---
 import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
+import SessionList from '../../components/SessionList.astro';
 import { images, mcqs, stats } from '../../lib/data';
 import { dashboard } from '../../server/progress';
-import { examHref, pool, recent, toacsGroups } from '../../server/exams';
-import { when } from '../../lib/quiz';
+import { pool, recent, toacsGroups } from '../../server/exams';
 import { approvedCount } from '../../server/ai';
 const uid = Astro.locals.user!.id;
 const d = dashboard(uid);
 const keyed = mcqs.filter((m) => m.key).length;
 const sessions = recent(uid);
 const systems = new Set(pool.map((p) => p.system)).size;
-const KIND = { quiz: ['ListChecks', 'Practice'], exam: ['Timer', 'Exam'], toacs: ['ScanEye', 'TOACS'] } as const;
-const C = 2 * Math.PI * 15;
 const aiCount = approvedCount();
+const C = 2 * Math.PI * 15;
 ---
 
 <App title="Practice">
@@ -189,7 +188,11 @@ const aiCount = approvedCount();
       <h2 id="h-recent" class="text-[0.95rem] font-medium">
         Recent sessions
       </h2>
-      {sessions.length > 0 && <span class="text-xs text-muted">last {sessions.length}</span>}
+      {sessions.length > 0 && (
+        <a href="/practice/history" class="text-xs text-accent hover:underline">
+          All sessions
+        </a>
+      )}
     </header>
     {sessions.length === 0 ? (
       <p class="mt-3 flex items-center gap-3 text-sm text-muted">
@@ -197,59 +200,7 @@ const aiCount = approvedCount();
         No sessions yet. Quizzes, exams and TOACS runs land here, with their scores and a resume button.
       </p>
     ) : (
-      <ul class="mt-2 divide-y divide-line">
-        {sessions.map((s) => {
-          const pct = s.finished_at && s.total ? Math.round(((s.score ?? 0) / s.total) * 100) : null;
-          const open = !s.finished_at && !s.expired;
-          return (
-            <li>
-              <a href={examHref(s)} class="srow group">
-                <span class="sicon">
-                  <Icon name={KIND[s.mode][0]} size={17} />
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate text-sm group-hover:text-accent">{s.title}</span>
-                  <span class="block truncate text-xs text-muted">
-                    {KIND[s.mode][1]} · {when(s.started_at)} ·{' '}
-                    <span class="num">
-                      {s.answered}/{s.n}
-                    </span>{' '}
-                    {s.mode === 'toacs' ? 'graded' : 'answered'}
-                  </span>
-                </span>
-                {open ? (
-                  <span class="btn btn-sm">
-                    Resume
-                    <Icon name="Play" size={13} />
-                  </span>
-                ) : s.expired ? (
-                  <span class="badge s-unchecked">Time up · see results</span>
-                ) : pct !== null ? (
-                  <span class="flex items-center gap-2">
-                    <svg width="30" height="30" viewBox="0 0 36 36" class="-rotate-90" aria-hidden="true">
-                      <circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4" />
-                      <circle
-                        cx="18"
-                        cy="18"
-                        r="15"
-                        fill="none"
-                        stroke={pct >= 70 ? 'var(--ok)' : pct >= 50 ? 'var(--accent)' : 'var(--signal)'}
-                        stroke-width="4"
-                        stroke-linecap="round"
-                        stroke-dasharray={C}
-                        stroke-dashoffset={C * (1 - pct / 100)}
-                      />
-                    </svg>
-                    <span class="num w-10 text-right text-sm">{pct}%</span>
-                  </span>
-                ) : (
-                  <span class="text-xs text-muted">Unscored</span>
-                )}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+      <SessionList sessions={sessions} />
     )}
   </section>
 </App>
@@ -539,27 +490,6 @@ const aiCount = approvedCount();
     }
   }
 
-  .srow {
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-    padding: 0.7rem 0.25rem;
-    border-radius: 10px;
-    transition: background-color var(--d1);
-  }
-  .srow:hover {
-    background: color-mix(in oklab, var(--ink) 4%, transparent);
-  }
-  .sicon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 9px;
-    color: var(--accent);
-    background: var(--glow);
-  }
   @media (max-width: 640px) {
     .mode-art,
     .mode-art.mcq {

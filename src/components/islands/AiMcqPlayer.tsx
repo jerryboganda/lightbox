@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, RotateCcw, Sparkles, X } from 'lucide-react';
 import { AiText, type CiteInfo } from './AiText';
 import { calm } from './calm';
+import SetEnd from './SetEnd';
 
 export interface BankItem {
   id: number;
@@ -287,18 +288,22 @@ function AiMcqPlayer({ items, systems }: AiMcqPlayerProps) {
                 <button type="button" className="btn btn-primary ml-auto" onClick={check}>
                   Check answer
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary ml-auto"
-                  onClick={() => go(1)}
-                  disabled={i >= list.length - 1}
-                >
+              ) : i < list.length - 1 ? (
+                <button type="button" className="btn btn-primary ml-auto" onClick={() => go(1)}>
                   Next question
                   <ArrowRight size={16} aria-hidden="true" />
                 </button>
-              )}
+              ) : null}
             </div>
+            {checked && i >= list.length - 1 && (
+              <SetEnd
+                answered={answered}
+                total={list.length}
+                right={right}
+                onRestart={() => setI(0)}
+                links={[{ href: '/practice', label: 'Back to Practice' }]}
+              />
+            )}
           </motion.article>
         </AnimatePresence>
       )}

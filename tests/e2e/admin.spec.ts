@@ -101,6 +101,7 @@ test('every console section renders, keeps its place in the tabs and fits the sc
 });
 
 test('create an account: the temporary password shows once, then reset, disable, enable and role', async ({ page }) => {
+  page.on('dialog', (d) => d.accept()); // confirms the new "are you sure" prompts
   const u = `c${tag()}`;
   made.users.push(u);
   await page.goto('/admin?tab=users');
@@ -148,8 +149,16 @@ test('create an account: the temporary password shows once, then reset, disable,
   await row.getByRole('button', { name: `Enable @${u}` }).click();
   await expect(row.getByText('disabled', { exact: true })).toHaveCount(0);
   await row.getByRole('button', { name: `Make @${u} an admin` }).click();
+  await page
+    .getByRole('dialog', { name: `Make @${u} an admin?` })
+    .getByRole('button', { name: 'Make admin' })
+    .click();
   await expect(row.getByText('admin', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: `Make @${u} a member` }).click();
+  await page
+    .getByRole('dialog', { name: `Make @${u} a member?` })
+    .getByRole('button', { name: 'Make member' })
+    .click();
   await expect(row.getByText('member', { exact: true })).toBeVisible();
   expect(one<{ role: string; disabled: number }>('SELECT role, disabled FROM users WHERE username = ?', u)).toEqual({
     role: 'member',
@@ -178,6 +187,7 @@ test('bulk create checks every line first, then lists each password once', async
   await expect(dlg).toBeVisible();
   await expect(dlg.getByLabel(/^Temporary password for @/)).toHaveCount(2);
   await expect(dlg.getByRole('button', { name: 'Copy all' })).toBeVisible();
+  page.once('dialog', (d) => d.accept());
   await dlg.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator(`[data-user="${a}"]`)).toBeVisible();
   await expect(page.locator(`[data-user="${b}"]`)).toContainText('Dr Bulk Two');
@@ -326,7 +336,7 @@ test('polls: publish with options, results, close, reopen and delete', async ({ 
       "SELECT href FROM notifications WHERE user_id = ? AND kind = 'poll' ORDER BY id DESC",
       voters[0].id,
     ).href,
-  ).toBe(`/class#poll-${pid}`);
+  ).toBe(`/class/polls#poll-${pid}`);
 
   for (const v of voters)
     run("INSERT INTO poll_votes (poll_id, user_id, choice, created_at) VALUES (?, ?, 'B', ?)", pid, v.id, now());
@@ -393,6 +403,7 @@ test('AI review: edit and approve, reject with a reason; the creator hears back'
 });
 
 test('an announcement can notify everyone, shows on home, and comes down', async ({ page }) => {
+  page.on('dialog', (d) => d.accept()); // confirms the new "are you sure" prompts
   const m = member('Dr Reader'),
     text = `Mock TOACS moved to Hall B ${tag()}`;
   await page.goto('/admin?tab=announcements');

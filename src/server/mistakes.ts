@@ -61,6 +61,12 @@ export function mistakeCounts(uid: number, t = now()) {
   return { due: open.filter((m) => m.due <= t).length, open: open.length, cleared };
 }
 
+/** Undoes "I've got this": the mistake is back in the bank where it was. */
+export const restoreMistake = (uid: number, qid: string) =>
+  db
+    .prepare('UPDATE mistakes SET cleared_at = NULL WHERE user_id = ? AND qid = ? AND cleared_at IS NOT NULL')
+    .run(uid, qid).changes > 0;
+
 /** "I've got this": clears a mistake by hand. */
 export const dismissMistake = (uid: number, qid: string) =>
   db

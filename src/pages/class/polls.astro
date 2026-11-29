@@ -1,0 +1,39 @@
+---
+// Every class poll: open ones first, then closed ones with their results.
+import App from '../../layouts/App.astro';
+import Poll from '../../components/islands/Poll';
+import { allPolls } from '../../server/class';
+
+const polls = allPolls();
+const open = polls.filter((p) => p.open),
+  closed = polls.filter((p) => !p.open);
+---
+
+<App title="Class polls" crumbs={[{ label: 'Class', href: '/class' }]}>
+  <h1 class="reveal text-2xl font-medium" style="--i:0">
+    Class polls
+  </h1>
+  <p class="mt-1 text-muted">Say which answer you'd pick and see how the class splits.</p>
+  {[
+    ['Open', open],
+    ['Closed', closed],
+  ].map(([label, list]) =>
+    (list as typeof polls).length ? (
+      <section class="mt-6">
+        <h2 class="text-sm font-medium text-muted">{label as string}</h2>
+        <div class="mt-3 grid gap-3 lg:grid-cols-2">
+          {(list as typeof polls).map((p) => (
+            <div id={`poll-${p.id}`} class="scroll-mt-24">
+              {p.item_type === 'mcq' ? (
+                <Poll client:visible mcqQid={p.item_id!} />
+              ) : (
+                <Poll client:visible pollId={p.id} />
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    ) : null,
+  )}
+  {!polls.length && <p class="mt-6 text-sm text-muted">No polls yet.</p>}
+</App>

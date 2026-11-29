@@ -114,6 +114,20 @@ function AdminUsers({ users: initial, meId, now, filter: f0, announced = 0 }: Ad
       return;
     if (
       action === 'role' &&
+      u.id !== meId &&
+      !(await confirm({
+        title: u.role === 'admin' ? `Make @${u.username} a member?` : `Make @${u.username} an admin?`,
+        body:
+          u.role === 'admin'
+            ? 'They lose access to this console straight away.'
+            : 'Admins see every account, report and AI answer, and can change roles and passwords.',
+        confirm: u.role === 'admin' ? 'Make member' : 'Make admin',
+        danger: u.role !== 'admin',
+      }))
+    )
+      return;
+    if (
+      action === 'role' &&
       u.id === meId &&
       !(await confirm({
         title: 'Give up your admin role?',

@@ -22,7 +22,9 @@ export default function NotePad({ itemType, itemId, title }: NotePadProps) {
   const timer = useRef(0);
   const q = `type=${itemType}&id=${encodeURIComponent(itemId)}`;
 
+  const [tries, setTries] = useState(0);
   useEffect(() => {
+    setState('loading');
     fetch(`/api/notes?${q}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((n: { body: string; updatedAt: number | null }) => {
@@ -32,7 +34,7 @@ export default function NotePad({ itemType, itemId, title }: NotePadProps) {
         setState('idle');
       })
       .catch(() => setState('unloaded')); // never save over a note we could not read
-  }, [q]);
+  }, [q, tries]);
 
   const save = useCallback(
     async (text: string, keepalive = false) => {
@@ -56,6 +58,8 @@ export default function NotePad({ itemType, itemId, title }: NotePadProps) {
         setState('saved');
         window.dispatchEvent(new CustomEvent('lb:note', { detail: { type: itemType, id: itemId, body: text } }));
       } catch {
+        // Keep the text pending, so leaving the page or the next keystroke sends it again.
+        if (pending.current === null) pending.current = text;
         setState('error');
       }
     },
@@ -108,11 +112,11 @@ export default function NotePad({ itemType, itemId, title }: NotePadProps) {
     state === 'loading'
       ? 'Loading…'
       : state === 'unloaded'
-        ? "Couldn't load your note. Reload to try again."
+        ? "Couldn't load your note."
         : state === 'saving'
           ? 'Saving…'
           : state === 'error'
-            ? 'Not saved. Retrying when you type.'
+            ? 'Not saved.'
             : state === 'saved'
               ? 'Saved'
               : updated
@@ -132,6 +136,16 @@ export default function NotePad({ itemType, itemId, title }: NotePadProps) {
           {state === 'saved' && <Check size={13} className="text-ok" aria-hidden="true" />}
           {(state === 'error' || state === 'unloaded') && <CloudOff size={13} aria-hidden="true" />}
           {status}
+          {state === 'unloaded' && (
+            <button type="button" className="underline" onClick={() => setTries((n) => n + 1)}>
+              Try again
+            </button>
+          )}
+          {state === 'error' && (
+            <button type="button" className="underline" onClick={() => save(pending.current ?? body)}>
+              Save now
+            </button>
+          )}
         </span>
         <span className="sr-only" role="status">
           {state === 'error' ? 'Your note was not saved.' : ''}
