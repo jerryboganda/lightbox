@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { db, now } from './db';
 import { recordAttempt, type Confidence } from './progress';
+import { trackMistake } from './mistakes';
 import { mcqTopics, questionTopics, weakOnly } from './analytics';
 import { facts, images, mcqs, shortFile, SYSTEMS, topicBySlug, type Fact, type Mcq } from '../lib/data';
 import {
@@ -387,7 +388,32 @@ export function createToacs(
     ? images.filter((i) => files.includes(i.file)).sort((a, b) => files.indexOf(a.file) - files.indexOf(b.file))
     : images.filter((i) => !group || toacsGroup(i.sourceFile) === group);
   if (!list.length) return 'No images in that source.';
-  if (!files) list = shuffled(list).slice(0, Math.max(5, Math.min(30, count)));
+  if (!files) {
+    // Missed stations due again first, then ones never graded, then the ones graded longest ago.
+    const due = new Set(
+      (
+        db
+          .prepare(
+            "SELECT qid FROM mistakes WHERE user_id = ? AND cleared_at IS NULL AND due <= ? AND qid LIKE 'TOACS:%'",
+          )
+          .all(userId, now()) as { qid: string }[]
+      ).map((r) => r.qid.slice(6)),
+    );
+    const seen = new Map(
+      (
+        db
+          .prepare(
+            `SELECT a.item_id file, MAX(a.answered_at) at FROM exam_answers a JOIN exams e ON e.id = a.exam_id
+             WHERE e.user_id = ? AND e.mode = 'toacs' AND a.choice IS NOT NULL GROUP BY a.item_id`,
+          )
+          .all(userId) as { file: string; at: number }[]
+      ).map((r) => [r.file, r.at]),
+    );
+    const rank = (f: string) => (due.has(f) ? 0 : seen.has(f) ? 2 : 1);
+    list = shuffled(list)
+      .sort((a, b) => rank(a.file) - rank(b.file) || (seen.get(a.file) ?? 0) - (seen.get(b.file) ?? 0))
+      .slice(0, Math.max(5, Math.min(30, count)));
+  }
   return insert(
     userId,
     'toacs',
@@ -480,6 +506,8 @@ function save(userId: number, examId: number, s: Save): SaveResult {
       choice = s.choice; // null takes a grade back
       correct = choice === 'got' ? 1 : choice === 'missed' ? 0 : null;
       answered_at = choice ? now() : null;
+      // Partly and Missed bring the station back on the mistake schedule.
+      if (choice) trackMistake(userId, `TOACS:${s.item}`, choice, choice === 'got' ? 1 : 0);
     } else {
       const m = mcqByQid.get(s.item)!;
       if (s.choice !== null && !Object.hasOwn(m.options, s.choice)) return { error: 'Unknown option.', status: 400 };

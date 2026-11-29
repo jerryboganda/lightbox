@@ -169,6 +169,22 @@ const toRepeat = stations.length - count('got');
                 </span>
                 <span class="line-clamp-2 px-3 pb-3 pt-1.5 text-sm group-hover:text-accent">{s.title}</span>
               </a>
+              <details class="mt-1.5 text-sm">
+                <summary class="cursor-pointer text-xs text-accent">Model answer</summary>
+                <p class="longform mt-1.5 whitespace-pre-line text-muted">{s.caption || 'No source caption.'}</p>
+                {s.facts.length > 0 && (
+                  <ul class="mt-1.5 space-y-1">
+                    {s.facts.map((f) => (
+                      <li class="flex gap-1.5">
+                        <a href={`/facts/${f.id}`} class={`badge s-${f.label} shrink-0`}>
+                          {f.id}
+                        </a>
+                        <span class="longform">{f.fact}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
             </li>
           );
         })}

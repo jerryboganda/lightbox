@@ -127,18 +127,26 @@ function ToacsStation(p: Props) {
   const head = useRef<HTMLHeadingElement>(null);
   const grading = useRef(false); // a ref, so two quick key presses cannot both grade
   const reopen = useRef(false);
+  const drag = useRef<{ x: number; y: number } | null>(null);
   const refocus = useRef(false);
   const s = p.stations[i];
 
   const reveal = useCallback((auto = false) => {
-    used.current = performance.now() - t0.current;
+    used.current = Date.now() - t0.current;
     setRevealed(true);
     setLive(auto ? 'Time. The model answer is shown.' : 'Model answer shown.');
   }, []);
 
   useEffect(() => {
-    t0.current = performance.now();
-    setLeft(p.seconds);
+    // The station's clock survives a reload: its start time is kept for this tab.
+    const key = `lb-ts-${p.id}-${p.stations[i].file}`;
+    let start = Date.now();
+    try {
+      start = Number(sessionStorage.getItem(key)) || start;
+      sessionStorage.setItem(key, String(start));
+    } catch {}
+    t0.current = start;
+    setLeft(Math.max(0, p.seconds - (Date.now() - start) / 1000));
     // A graded station, or one whose grade was just undone, opens with its answer, ready to grade again.
     setRevealed(reopen.current || !!grades[p.stations[i].file]);
     reopen.current = false;
@@ -162,7 +170,7 @@ function ToacsStation(p: Props) {
   useEffect(() => {
     if (revealed) return;
     const t = setInterval(() => {
-      const l = Math.max(0, p.seconds - (performance.now() - t0.current) / 1000);
+      const l = Math.max(0, p.seconds - (Date.now() - t0.current) / 1000);
       setLeft(l);
       if (l <= 0) {
         clearInterval(t);
@@ -279,7 +287,23 @@ function ToacsStation(p: Props) {
       <div
         className="ts-stage"
         onDoubleClick={(e) => setZoom((z) => (z ? null : at(e)))}
-        onPointerMove={(e) => zoom && e.pointerType === 'mouse' && setZoom(at(e))}
+        onPointerMove={(e) => {
+          if (!zoom) return;
+          if (e.pointerType === 'mouse') return setZoom(at(e));
+          // Touch: drag to pan the zoomed image.
+          const last = drag.current;
+          drag.current = { x: e.clientX, y: e.clientY };
+          if (!last || e.buttons === 0) return;
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect(),
+            clamp = (v: number) => Math.max(0, Math.min(100, v));
+          setZoom({
+            x: clamp(zoom.x - ((e.clientX - last.x) / r.width) * 100),
+            y: clamp(zoom.y - ((e.clientY - last.y) / r.height) * 100),
+          });
+        }}
+        onPointerDown={(e) => (drag.current = { x: e.clientX, y: e.clientY })}
+        onPointerUp={() => (drag.current = null)}
+        style={{ touchAction: zoom ? 'none' : undefined }}
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.img

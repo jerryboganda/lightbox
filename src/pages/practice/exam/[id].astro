@@ -5,7 +5,16 @@ import ScoreRing from '../../../components/ScoreRing.astro';
 import ExamPlayer, { type Ans } from '../../../components/islands/ExamPlayer';
 import Thread from '../../../components/islands/Thread';
 import Feedback from '../../../components/islands/Feedback';
-import { answersOf, configOf, deadlineOf, itemsOf, load, playerItems, results } from '../../../server/exams';
+import {
+  answersOf,
+  challengeBoard,
+  configOf,
+  deadlineOf,
+  itemsOf,
+  load,
+  playerItems,
+  results,
+} from '../../../server/exams';
 import { SYSTEMS } from '../../../lib/data';
 import { clock, dur, PAPERS, verdictBadge, when } from '../../../lib/quiz';
 import '../../../styles/practice.css';
@@ -35,6 +44,12 @@ if (!e.finished_at) {
 } else r = results(e);
 
 const shuffled = itemsOf(e).some((i) => i.o);
+// The weekly challenge ends with where you stand in the class.
+const board = r && e.challenge ? challengeBoard(e.challenge) : [];
+const mineOnBoard = board.find((x) => x.userId === Astro.locals.user!.id);
+const classAvg = board.length
+  ? Math.round((board.reduce((s, x) => s + x.score / (x.total || 1), 0) / board.length) * 100)
+  : null;
 // Where the marks went: the topics behind wrong answers, worst first, for Fix-it and "10 more like these".
 const missedTopics = r
   ? [
@@ -133,7 +148,8 @@ const filters = r
             <form method="post" action={`/api/exams/${e.id}/retake`}>
               <button class:list={['btn', { 'btn-primary': !fix }]} disabled={r.keyed - r.right === 0}>
                 <Icon name="RotateCcw" size={16} />
-                Retake wrong ones{r.keyed - r.right > 0 && <span class="num opacity-80">{r.keyed - r.right}</span>}
+                {e.challenge ? 'Fix my misses' : 'Retake wrong ones'}
+                {r.keyed - r.right > 0 && <span class="num opacity-80">{r.keyed - r.right}</span>}
               </button>
             </form>
             <a href="/practice/builder" class="btn">
@@ -147,6 +163,24 @@ const filters = r
           </div>
         </header>
 
+        {mineOnBoard && (
+          <section
+            class="panel reveal mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-sm"
+            style="--i:1"
+            aria-label="Weekly challenge standing"
+          >
+            <p>
+              Rank <span class="num text-lg text-ink">{mineOnBoard.rank}</span> of{' '}
+              <span class="num">{board.length}</span>
+            </p>
+            <p>
+              Class average <span class="num text-lg text-ink">{classAvg}%</span>
+            </p>
+            <a href="/class" class="btn btn-sm btn-ghost ml-auto">
+              See the board
+            </a>
+          </section>
+        )}
         {r.wrong > 0 && (
           <section
             class="panel reveal mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm"

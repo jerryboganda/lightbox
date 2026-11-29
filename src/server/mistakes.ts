@@ -21,7 +21,8 @@ const trackable = new Set([...playable, ...mcqs.filter((m) => m.keyEvidence && !
 const dueAt = (t: number, step: number) => dayStart(t) + STEPS[Math.min(step, STEPS.length - 1)] * DAY;
 
 export function trackMistake(uid: number, qid: string, choice: string, correct: 0 | 1, guessed = false, t = now()) {
-  if (!trackable.has(qid) && !qid.startsWith('AI-')) return; // AI questions are checked by ai-practice.ts
+  // AI questions (ai-practice.ts) and TOACS stations (exams.ts) are checked by their callers.
+  if (!trackable.has(qid) && !qid.startsWith('AI-') && !qid.startsWith('TOACS:')) return;
   if (correct === 0 || guessed) {
     db.prepare(
       `INSERT INTO mistakes (user_id, qid, choice, reason, step, misses, due, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)
