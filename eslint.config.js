@@ -36,6 +36,7 @@ export default defineConfig(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true },
       ],
       '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }],
+      'no-control-regex': 'off', // control characters are stripped from user input on purpose
       'no-empty': ['error', { allowEmptyCatch: true }],
     },
   },

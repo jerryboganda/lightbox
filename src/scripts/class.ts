@@ -27,7 +27,7 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .toUpperCase() || '?';
 /** Same-origin app paths only, so stored links can never leave the site. */
-export const safeHref = (h: unknown): h is string => typeof h === 'string' && /^\/(?![\/\\])/.test(h);
+export const safeHref = (h: unknown): h is string => typeof h === 'string' && /^\/(?![/\\])/.test(h);
 
 /** JSON request; resolves to the parsed body, or throws an Error carrying the server's message. */
 export async function send<T>(url: string, method: string, body?: unknown): Promise<T> {

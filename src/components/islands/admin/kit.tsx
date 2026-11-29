@@ -165,7 +165,7 @@ export function printSlips(rows: Cred[]) {
     h2{margin:1.5mm 0 3mm;font-size:14pt}dl{display:grid;grid-template-columns:auto 1fr;gap:1mm 3mm;margin:0;font-size:10pt}dt{color:#555}dd{margin:0;overflow-wrap:anywhere}
     .m{font:600 11pt ui-monospace,monospace}ol{margin:3mm 0 0;padding-left:5mm;font-size:9pt;color:#333}li{margin:.6mm 0}
     @media print{body{margin:8mm}}</style></head><body><div class="grid">${rows.map(slip).join('')}</div>
-    <script>window.onload=()=>{window.print()}<\/script></body></html>`);
+    <script>window.onload=()=>{window.print()}<\x2Fscript></body></html>`);
   w.document.close();
   markShared();
 }

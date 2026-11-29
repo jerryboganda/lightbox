@@ -8,7 +8,7 @@ const uid = Astro.locals.user!.id;
 const unreadOnly = Astro.url.searchParams.get('filter') === 'unread';
 const items = listNotifications(uid, 200, unreadOnly);
 const unread = unreadCount(uid);
-const safe = (h: string | null) => (h && /^\/(?![\/\\])/.test(h) ? h : null);
+const safe = (h: string | null) => (h && /^\/(?![/\\])/.test(h) ? h : null);
 const today = dayKey(Date.now()),
   yesterday = dayKey(Date.now() - DAY);
 const dayLabel = (k: string) =>

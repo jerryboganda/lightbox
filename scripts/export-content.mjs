@@ -227,7 +227,11 @@ const slug = (name) =>
 const pagetext = {};
 for (const p of pages) {
   const f = path.join(SRC, 'text', `${slug(p.file)}__u${String(p.page).padStart(3, '0')}.txt`);
-  if (fs.existsSync(f)) pagetext[`${p.file}|${p.page}`] = fs.readFileSync(f, 'utf8').replace(/^﻿/, '').trim();
+  if (fs.existsSync(f))
+    pagetext[`${p.file}|${p.page}`] = fs
+      .readFileSync(f, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .trim();
 }
 const dmd = read('disputed.md');
 const unreadable = (dmd.split(/^## 7\..*$/m)[1] || '')
