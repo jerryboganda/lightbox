@@ -6,6 +6,7 @@ import { factSystem, fixRechecks, getGoals, SHORT, weakOnly } from './analytics'
 import { mine, pool } from './exams';
 import { dueMistakes } from './mistakes';
 import { recallDue } from './recall';
+import { aiDue } from './ai-practice';
 import { byConfidence, getProfile } from './profile';
 import { srsQueue } from './progress';
 
@@ -146,6 +147,21 @@ export function plan(uid: number, minutes: number): Plan {
         title: `Recall ${n} question${n === 1 ? '' : 's'} you missed`,
         href: '/practice/recall?set=due',
         detail: 'Past-paper questions without options: answer, reveal the paper, grade yourself.',
+      });
+  }
+  // 2c. approved AI questions missed before
+  const adue = aiDue(uid);
+  if (adue.length && left > 0) {
+    const n = Math.min(adue.length, 5);
+    const t = take(Math.ceil(n / RATE.mistake));
+    if (t)
+      steps.push({
+        id: 'ai',
+        kind: 'mistakes',
+        minutes: t,
+        title: `Retry ${n} AI question${n === 1 ? '' : 's'} you missed`,
+        href: '/practice/ai',
+        detail: 'Admin-approved AI questions, back on the 1-3-7-21 day schedule.',
       });
   }
   // 3. new cards, from the focus system first

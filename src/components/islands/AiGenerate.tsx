@@ -212,7 +212,7 @@ function AiGenerate({ topicSlug, factIds, compact }: AiGenerateProps) {
                           <li key={l} className={l === q.key ? 'key' : ''}>
                             <span className="num">{l}</span>
                             <span className="flex-1">{t}</span>
-                            {l === q.key && <span className="text-xs text-ok">key</span>}
+                            {l === q.key && <span className="badge s-cited">key</span>}
                           </li>
                         ))}
                       </ol>

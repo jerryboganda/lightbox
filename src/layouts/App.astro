@@ -9,6 +9,7 @@ import NotificationBell from '../components/islands/NotificationBell';
 import { db, now } from '../server/db';
 import { dueMistakes } from '../server/mistakes';
 import { recallDue } from '../server/recall';
+import { aiDue } from '../server/ai-practice';
 import { initials } from '../lib/text';
 interface Props {
   title: string;
@@ -41,7 +42,8 @@ const dueNow =
   (db.prepare('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?').get(user.id, now()) as { n: number })
     .n +
   dueMistakes(user.id).length +
-  recallDue(user.id).length;
+  recallDue(user.id).length +
+  aiDue(user.id).length;
 const badge = (href: string) => (href === '/practice' && dueNow > 0 ? (dueNow > 99 ? '99+' : String(dueNow)) : null);
 const SHORTCUTS: [string, [string, string][]][] = [
   [

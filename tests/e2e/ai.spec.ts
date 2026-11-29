@@ -181,6 +181,8 @@ test('the AI practice set shows an empty state, then plays approved questions ap
         ).lastInsertRowid,
     ),
   );
+  // SQLite reuses the id of a deleted row, so the other project's answers to it are cleared first.
+  withDb((db) => db.prepare('DELETE FROM mcq_attempts WHERE qid = ?').run(`AI-${id}`));
   try {
     await page.reload();
     await hydrated(page, 'AiMcqPlayer');
@@ -196,7 +198,19 @@ test('the AI practice set shows an empty state, then plays approved questions ap
     await expect(q.getByRole('link', { name: new RegExp(FACT) }).first()).toHaveAttribute('href', `/facts/${FACT}`);
     expect(await axe(page)).toEqual([]);
     await noHorizontalScroll(page);
-    // Never mixed into past-paper attempts.
+    // Saved, so a miss comes back, but never mixed into past-paper attempts.
+    await expect
+      .poll(() =>
+        withDb(
+          (db) =>
+            (
+              db.prepare("SELECT COUNT(*) n FROM mcq_attempts WHERE qid = ? AND source = 'ai'").get(`AI-${id}`) as {
+                n: number;
+              }
+            ).n,
+        ),
+      )
+      .toBe(1);
     const attempts = await (await page.request.get('/api/mcq/attempt')).json();
     expect(attempts.some((a: { qid: string }) => a.qid === String(id) || a.qid.startsWith('AI'))).toBe(false);
   } finally {

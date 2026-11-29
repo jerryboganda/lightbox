@@ -3,6 +3,7 @@ import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
 import AiMcqPlayer from '../../components/islands/AiMcqPlayer';
 import { approvedMcqs, pendingCount } from '../../server/ai';
+import { aiDue, aiHistory } from '../../server/ai-practice';
 import { SYSTEMS, systemOrder } from '../../lib/data';
 import '../../styles/practice.css';
 import '../../styles/ai.css';
@@ -12,7 +13,11 @@ const count = (s: string) => items.filter((q) => q.system === s).length;
 const systems = [...systemOrder, 'other']
   .filter((s) => count(s))
   .map((s) => [s, SYSTEMS[s].label, count(s)] as [string, string, number]);
-const pending = pendingCount(Astro.locals.user!.id);
+const uid = Astro.locals.user!.id;
+const pending = pendingCount(uid);
+const history = Object.fromEntries([...aiHistory(uid)].map(([id, a]) => [id, a.correct]));
+const due = aiDue(uid);
+const topic = Astro.url.searchParams.get('topic');
 ---
 
 <App title="AI practice set" crumbs={[{ label: 'Practice', href: '/practice' }]}>
@@ -25,14 +30,14 @@ const pending = pendingCount(Astro.locals.user!.id);
       </span>
     </div>
     <p class="mt-1 max-w-3xl text-muted">
-      Extra single-best-answer questions written by AI from verified facts, each approved by an admin. They are not
-      past-paper questions, so they stay out of the MCQ bank and your analytics.
+      Extra single-best-answer questions written by AI from verified facts, each approved by an admin. Your answers are
+      saved and misses come back after 1, 3, 7 and 21 days, but they are kept apart from your past-paper accuracy.
     </p>
   </header>
 
   {items.length ? (
     <div class="reveal mt-6" style="--i:1">
-      <AiMcqPlayer client:load items={items} systems={systems} />
+      <AiMcqPlayer client:load items={items} systems={systems} history={history} due={due} topic={topic} />
     </div>
   ) : (
     <section class="panel empty reveal mt-6" style="--i:1" aria-labelledby="h-empty">

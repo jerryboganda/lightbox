@@ -18,6 +18,7 @@ import {
 } from '../lib/data';
 import { pageKey } from '../lib/page-key';
 import { isContested } from '../lib/quiz';
+import { questionFacts } from './qlinks';
 import { grounding, type Grounded } from '../lib/grounding';
 import { expandQuery } from '../lib/synonyms';
 
@@ -1262,7 +1263,7 @@ export function validateMcq(raw: unknown, allowed: Set<string>): GenMcq | null {
     Object.keys(options).find((l) => options[l].toLowerCase() === k.replace(/^\(?[A-Ea-e][).:]\s+/, '').toLowerCase());
   if (!key || !(key in options)) return null;
   const explanation = clean(r.explanation ?? r.rationale);
-  if (!explanation || explanation.length > 900) return null;
+  if (!explanation || explanation.length > 1400) return null;
   const given = Array.isArray(r.fact_ids ?? r.factIds) ? ((r.fact_ids ?? r.factIds) as unknown[]).map(clean) : [];
   const ids = [...new Set([...given, ...(explanation.match(ID_RE) ?? [])])].filter((id) => allowed.has(id));
   return ids.length ? { stem, options, key, explanation, fact_ids: ids } : null;
@@ -1352,6 +1353,19 @@ export async function generateMcqs(
       undefined,
       'cap',
     );
+  // Stems already asked on these facts (past papers and AI questions), so new ones are not repeats.
+  const srcIds = new Set(src.map((f) => f.id));
+  const asked = [
+    ...mcqs.filter((m) => questionFacts(m.qid).some((f) => srcIds.has(f.id))).map((m) => m.stem),
+    ...(
+      db.prepare("SELECT stem, fact_ids FROM ai_mcqs WHERE status != 'rejected'").all() as {
+        stem: string;
+        fact_ids: string;
+      }[]
+    )
+      .filter((r) => parseIds(r.fact_ids).some((id) => srcIds.has(id)))
+      .map((r) => r.stem),
+  ].slice(0, 12);
   const messages: Msg[] = [
     {
       role: 'system',
@@ -1361,10 +1375,13 @@ export async function generateMcqs(
       role: 'user',
       content:
         `Verified Lightbox facts:\n${src.map(factLine).join('\n')}\n\n` +
+        (asked.length
+          ? `Questions already written on these facts (ask something different):\n${asked.map((q) => `- ${q}`).join('\n')}\n\n`
+          : '') +
         `Write ${n} single-best-answer MCQ${n === 1 ? '' : 's'} using ONLY these facts.
 - Each question tests one or two facts; the key must be fully supported by them. No outside knowledge.
 - 4 or 5 options labelled A to E with one correct answer and plausible distractors. No "all of the above" or "none of the above".
-- explanation: one to three sentences on why the key is right, citing fact ids in square brackets.
+- explanation: why the key is right, citing fact ids in square brackets, then one short clause per wrong option saying why it is wrong.
 - fact_ids: the ids the question is based on.
 Reply with JSON only, no prose and no code fences, in this shape:
 {"mcqs":[{"stem":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"key":"B","explanation":"... [F-M-001]","fact_ids":["F-M-001"]}]}`,

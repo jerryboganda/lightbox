@@ -47,7 +47,7 @@ export function activeDays(since: number, uid?: number) {
     .prepare(
       `SELECT user_id id, t FROM (
         SELECT user_id, reviewed_at t FROM srs_log WHERE reviewed_at >= @since ${mine}
-        UNION ALL SELECT user_id, created_at FROM mcq_attempts WHERE source IN ('bank', 'recall') AND created_at >= @since ${mine}
+        UNION ALL SELECT user_id, created_at FROM mcq_attempts WHERE source IN ('bank', 'recall', 'ai') AND created_at >= @since ${mine}
         UNION ALL SELECT user_id, a.answered_at FROM exam_answers a JOIN exams e ON e.id = a.exam_id
           WHERE a.answered_at >= @since ${mine}
         UNION ALL SELECT user_id, started_at FROM study_sessions
