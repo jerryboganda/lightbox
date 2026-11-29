@@ -95,8 +95,8 @@ When a topic keeps tripping you up, **Fix it** (on Analytics, in the note itself
 
 1. Re-read the key points.
 2. Drill 10 of the topic's flashcards.
-3. Answer up to three past-paper questions.
-4. **Is it fixed?** Get at least two in three right (for example 2 of 3) and your older slips on this topic stop counting against you.
+3. Answer up to three past-paper questions: the topic's own questions first, then its system's.
+4. **Is it fixed?** Get at least two in three right (for example 2 of 3), with at least one question from the topic itself, and your older slips on this topic stop counting against you. A fixed topic comes back for a re-check after 3 days and again after 7.
 
 ### Study offline
 
@@ -123,7 +123,7 @@ Open **Practice › Flashcards** (`/practice/cards`). The 420 cards come from ve
 
 You get **20 new cards a day**, plus whatever is due. Once you set your exam date, Lightbox paces new cards instead, so that the whole deck is learned about two weeks before the exam and the last stretch is reviews only. The Flashcards page tells you whether you're on track.
 
-Cards you fail come back within the same session. Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
+Cards you fail come back within the same session. Tapped the wrong rating? **Back** (← or Z) brings the last card back so you can rate it again, and **Skip** (→ or S) moves a card to the end of the session without rating it. Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
 
 Two more settings help:
 
@@ -132,11 +132,14 @@ Two more settings help:
 
 ## MCQs, quizzes and timed exams
 
-- **MCQ bank** (`/practice/mcq`): past-paper questions, answered blind. Before you check, say how sure you are: **Sure**, **Unsure** or **Guess**. After you answer, you see the key, the verdict and the evidence. Disputed keys are flagged, and questions with no key in the source are marked as unscored. Analytics compares your confidence with your accuracy, so you learn where you're overconfident.
+- **MCQ bank** (`/practice/mcq`): past-paper questions, answered blind. Before you check, say how sure you are: **Sure**, **Unsure** or **Guess**. After you answer, you see the key, the paper's answer line, the evidence and the topics to revise. The bank, quizzes and results all show the same feedback. A **disputed key** is shown as two positions (the printed key and Lightbox's blind answer) and is never scored or added to your mistakes; questions with no key in the source are unscored too. Analytics compares your confidence with your accuracy, so you learn where you're overconfident.
 - **Why B, not C?** After a wrong answer, ask the AI why the key beats the option you picked. It sees the review verdict and evidence, answers from the facts on that question's page and about your option, and cites them. When the key is disputed it doesn't defend it: it sets out the printed key, what the evidence supports and what to write in the exam.
 - **Mistake bank:** every wrong answer, and every right answer you only guessed, joins your mistakes. They come back after 1, 3, 7 and 21 days until you get them right. Retry them from Home or with the **Mistakes due** set in the MCQ bank.
+- **Smart 10** (on Home, Practice and the builder): ten questions picked for you: mistakes due again, then questions on your weak topics, then ones you haven't tried, then the ones you got right longest ago.
+- **Recall questions** (`/practice/recall`): 93 past-paper questions printed without options. Answer in your head, reveal the paper's answer line and its facts, then grade yourself **Got it**, **Partly** or **Missed**. Misses come back after 1, 3, 7 and 21 days.
+- **AI practice set** (`/practice/ai`): admin-approved AI questions. Your answers are saved and misses come back like mistakes, but they're kept apart from your past-paper accuracy.
 - **Build a quiz** (`/practice/builder`): pick a ready-made set, such as a **Full paper** or **Quick 10**, or filter by paper, system, key status and your own history (for example, only the ones you got wrong). In **Practice** mode you check each answer as you go, and the session finishes itself once every question is checked. A paper with no answer key is offered for practice only.
-- **Timed exam** (`/practice/builder?mode=exam`): set a time per question or for the whole paper. Exams start from keyed questions so they can be scored. Answers save as you go; if the connection drops they wait on your device and send when it returns. You can flag questions and jump around with the question grid, and the key only appears after you submit. The results page reviews every question, and you can retake the same paper.
+- **Timed exam** (`/practice/builder?mode=exam`): set a time per question or for the whole paper. Exams start from keyed questions so they can be scored. Answers save as you go; if the connection drops they wait on your device and send when it returns. You can flag questions and jump around with the question grid, and the key only appears after you submit. The results page reviews every question (wrong answers open with their evidence), says how many joined your mistake bank, and offers Fix-it for the topic you missed most and **10 more like these**. Press **j** and **k** to step through the questions. **Practice › All sessions** lists every session with your score trend.
 
 ## TOACS stations
 
@@ -145,7 +148,9 @@ Two more settings help:
 1. Look at the image. Press **Z** to zoom.
 2. Type your answer in the box. It stays private and is never saved.
 3. Compare your answer with the model answer. The model answer comes only from the source caption and the facts on the same page, each with its status. Lightbox adds no diagnosis of its own. If you like, ask the **AI coach** to mark your answer against those facts and suggest a grade.
-4. Grade yourself **Got it**, **Partly** or **Missed**. You always choose the grade. Partly counts as half, and you can repeat the stations you missed.
+4. Grade yourself **Got it**, **Partly** or **Missed**. You always choose the grade, and **Undo** takes a grade back. Partly counts as half.
+
+Use the station dots, **Previous** and **Skip** to move around, and **Finish** to end early. Lightbox remembers each station: new runs start with stations you missed (back after 1, 3, 7 and 21 days), then ones you haven't seen. The clock keeps running through a reload, a zoomed image pans by dragging on a phone (or with the arrow keys), and the results show every model answer.
 
 ## The highlighter
 
