@@ -45,7 +45,6 @@ function RecallPlayer({ items, start, q: want }: { items: RecallItem[]; start: S
             (set === 'new' && !x.last) ||
             (set === 'missed' && x.last && x.last !== 'got')),
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, set, paper],
   );
   const q = list[Math.min(i, list.length - 1)];

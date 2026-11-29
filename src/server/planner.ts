@@ -2,7 +2,7 @@ import { db, now } from './db';
 import { cards, SYSTEMS, systemOrder, topics } from '../lib/data';
 import { matcher } from '../lib/quiz';
 import { dayKey, daysUntil } from '../lib/time';
-import { factSystem, getGoals, SHORT, weakOnly } from './analytics';
+import { factSystem, fixRechecks, getGoals, SHORT, weakOnly } from './analytics';
 import { mine, pool } from './exams';
 import { dueMistakes } from './mistakes';
 import { recallDue } from './recall';
@@ -208,19 +208,26 @@ export function plan(uid: number, minutes: number): Plan {
     );
     const w = weak[0];
     const fresh = topics.find((t) => t.system === sys && !visited.has(`/study/${t.system}/${t.slug}`));
-    const pick = w
+    const recheck = fixRechecks(uid)[0];
+    const pick = recheck
       ? {
-          href: `/fix/${w.slug}`,
-          title: `Fix: ${w.title}`,
-          detail: `Weak spot: ${w.reason}. Key points, 10 cards, then 3 questions.`,
+          href: `/fix/${recheck.slug}`,
+          title: `Re-check: ${recheck.title}`,
+          detail: 'You fixed this topic a few days ago. A short check confirms it stuck.',
         }
-      : fresh
+      : w
         ? {
-            href: `/study/${fresh.system}/${fresh.slug}`,
-            title: `Read: ${fresh.title}`,
-            detail: 'Not opened yet. Try the quick check at the end.',
+            href: `/fix/${w.slug}`,
+            title: `Fix: ${w.title}`,
+            detail: `Weak spot: ${w.reason}. Key points, 10 cards, then 3 questions.`,
           }
-        : null;
+        : fresh
+          ? {
+              href: `/study/${fresh.system}/${fresh.slug}`,
+              title: `Read: ${fresh.title}`,
+              detail: 'Not opened yet. Try the quick check at the end.',
+            }
+          : null;
     if (pick) {
       const t = take(m >= 60 ? 10 : 6);
       steps.push({ id: 'read', kind: 'read', minutes: t, title: pick.title, href: pick.href, detail: pick.detail });

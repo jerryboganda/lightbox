@@ -452,19 +452,43 @@ export function weakOnly(userId: number, limit = 8) {
 export const weakFor = (userId: number, slug: string) =>
   weakOnly(userId, Infinity).find((w) => w.slug === slug) ?? null;
 
-/** Topics whose latest passed Fix-it check (2 of 3 or better) clears the evidence that came before it. */
+// A passed Fix-it check: two in three right, with at least one of the topic's own questions (checks from before
+// that rule have no count and still count).
+const PASSED = `mode = 'quiz' AND finished_at IS NOT NULL AND total > 0 AND score * 3 >= total * 2
+  AND json_extract(config, '$.fix') IS NOT NULL AND COALESCE(json_extract(config, '$.own'), 1) > 0`;
+/** Topics whose latest passed Fix-it check clears the evidence that came before it. */
 const fixedAt = (userId: number) =>
   new Map(
     (
       db
         .prepare(
-          `SELECT json_extract(config, '$.fix') slug, MAX(finished_at) at FROM exams
-  WHERE user_id = ? AND mode = 'quiz' AND finished_at IS NOT NULL AND total > 0 AND score * 3 >= total * 2 AND json_extract(config, '$.fix') IS NOT NULL
-  GROUP BY slug`,
+          `SELECT json_extract(config, '$.fix') slug, MAX(finished_at) at FROM exams WHERE user_id = ? AND ${PASSED} GROUP BY slug`,
         )
         .all(userId) as { slug: string; at: number }[]
     ).map((r) => [r.slug, r.at]),
   );
+
+/** Days after a pass until the topic is checked again: after the first pass, then after the second. */
+export const RECHECK_DAYS = [3, 7];
+/** Fixed topics due a re-check, so a fix is confirmed before it is trusted. */
+export function fixRechecks(userId: number, t = now()) {
+  const passes = new Map<string, number[]>();
+  for (const r of db
+    .prepare(
+      `SELECT json_extract(config, '$.fix') slug, finished_at at FROM exams WHERE user_id = ? AND ${PASSED} ORDER BY finished_at`,
+    )
+    .all(userId) as { slug: string; at: number }[])
+    (passes.get(r.slug) ?? passes.set(r.slug, []).get(r.slug)!).push(r.at);
+  const out: { slug: string; title: string; due: number }[] = [];
+  for (const [slug, at] of passes) {
+    const wait = RECHECK_DAYS[at.length - 1];
+    const topic = topicBySlug.get(slug);
+    if (wait === undefined || !topic) continue; // confirmed, or the topic is gone
+    const due = at[at.length - 1] + wait * DAY;
+    if (due <= t) out.push({ slug, title: topic.title, due });
+  }
+  return out.sort((a, b) => a.due - b.due);
+}
 
 function weakTopics(userId: number, srs: { id: string; c: FsrsJson }[], quiz: Answer[], limit = 8) {
   const ev = new Map<string, { lapses: number; again: number; wrong: number; marked: number }>();

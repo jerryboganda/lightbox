@@ -6,7 +6,7 @@ import MarkToggle from '../../components/MarkToggle.astro';
 import { SYSTEMS, topicBySlug } from '../../lib/data';
 import { db } from '../../server/db';
 import { dayStart } from '../../lib/time';
-import { topicFacts, weakFor } from '../../server/analytics';
+import { fixRechecks, topicFacts, weakFor } from '../../server/analytics';
 import { deckStatus, factStates, type FactState } from '../../server/progress';
 import { configOf, FIX_COUNT, itemsOf, lastFix, results, topicQuestions } from '../../server/exams';
 import { fixPass } from '../../lib/quiz';
@@ -39,7 +39,10 @@ const fx = lastFix(uid, t.slug);
 const res = fx?.finished_at ? results(fx) : null;
 const before = fx ? (configOf(fx).before ?? null) : null;
 const hasQs = topicQuestions(t.slug).length > 0;
-const passed = !!res && res.keyed > 0 && res.right >= fixPass(res.keyed);
+const ownAsked = fx ? (configOf(fx).own ?? 1) : 0; // checks from before the rule count as their own
+const scoreOk = !!res && res.keyed > 0 && res.right >= fixPass(res.keyed);
+const passed = scoreOk && ownAsked > 0;
+const recheck = fixRechecks(uid).find((r) => r.slug === t.slug);
 // How many questions the open check has, or the next one will have.
 const asked = fx && !fx.finished_at ? itemsOf(fx).length : Math.min(FIX_COUNT, topicQuestions(t.slug).length);
 const WORDS = ['no', 'one', 'two', 'three'];
@@ -239,8 +242,12 @@ const back = `/fix/${t.slug}`;
             </p>
             <p class="mt-1 max-w-[60ch] text-sm text-muted">
               {passed
-                ? 'Passed. Earlier slips on this topic no longer count; new ones will. Your spaced reviews will keep checking it.'
-                : `Not yet: you need ${need(res.keyed)}. Drill the cards once more, then take a new check.`}
+                ? recheck
+                  ? 'Passed before, and now due a re-check: take a new check to confirm the fix stuck.'
+                  : 'Passed. Earlier slips on this topic no longer count; new ones will. A re-check comes back after 3 days, then 7.'
+                : scoreOk
+                  ? 'Good score, but no question in this check was from this topic itself, so it cannot clear it. Drill the cards; new questions on it will come.'
+                  : `Not yet: you need ${need(res.keyed)}. Drill the cards once more, then take a new check.`}
             </p>
           </>
         ) : (

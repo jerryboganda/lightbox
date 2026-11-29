@@ -252,15 +252,19 @@ export function createTopicQuiz(
     right = new Set(m.answered.filter((q) => !m.wrong.includes(q)));
   const qs = topicQuestions(slug);
   if (!qs.length) return 'No keyed questions cover this topic yet.';
-  const picked = [
-    ...shuffled(qs.filter((p) => !right.has(p.qid))),
-    ...shuffled(qs.filter((p) => right.has(p.qid))),
-  ].slice(0, count);
+  // The topic's own questions first (ones not yet got right before others), then its system's.
+  const ownQ = (p: PoolItem) => !!mcqTopics.get(p.qid)?.includes(slug);
+  const order = (l: PoolItem[]) => [
+    ...shuffled(l.filter((p) => !right.has(p.qid))),
+    ...shuffled(l.filter((p) => right.has(p.qid))),
+  ];
+  const picked = [...order(qs.filter(ownQ)), ...order(qs.filter((p) => !ownQ(p)))].slice(0, count);
   return insert(
     userId,
     'quiz',
     `Fix-it check · ${t.title}`,
-    { fix: slug, before, shuffle: true, shuffleOptions: false, perQuestion: null },
+    // own: how many of the topic's own questions were asked; a check with none cannot clear the topic.
+    { fix: slug, before, own: picked.filter(ownQ).length, shuffle: true, shuffleOptions: false, perQuestion: null },
     picked.map((p) => ({ q: p.qid })),
     null,
   );
@@ -358,6 +362,7 @@ export const configOf = (e: ExamRow) =>
     filters?: Filters;
     fix?: string;
     before?: number | null;
+    own?: number;
   };
 export const deadlineOf = (e: ExamRow) => (e.time_limit ? e.started_at + e.time_limit * 1000 : null);
 export const answersOf = (examId: number) =>
