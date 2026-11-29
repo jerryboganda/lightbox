@@ -22,6 +22,10 @@ interface Props {
   papers: [string, string][];
   systems: [string, string][];
   mode: 'quiz' | 'exam';
+  /** From the address: ?topic=, ?system=, ?count=. */
+  initial?: { topics: string[]; systems: string[]; count: number | null };
+  /** Titles for topic chips. */
+  topicTitles?: Record<string, string>;
 }
 type Body = {
   mode: 'quiz' | 'exam';
@@ -80,8 +84,33 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
+type Saved = {
+  f: Filters;
+  count: number;
+  shuffle: boolean;
+  shuffleOptions: boolean;
+  timing: 'per' | 'total';
+  per: number;
+  total: number;
+};
+const SAVED = (mode: string) => `lb-builder-${mode}`;
+const restore = (mode: string): Partial<Saved> => {
+  try {
+    return JSON.parse(localStorage.getItem(SAVED(mode)) ?? '{}');
+  } catch {
+    return {};
+  }
+};
+
 function QuizBuilder(p: Props) {
-  const [f, setF] = useState<Filters>(p.mode === 'exam' ? KEYED : NONE);
+  // A link that names a topic, system or count wins; otherwise the last settings on this device come back.
+  const linked = !!(p.initial && (p.initial.topics.length || p.initial.systems.length || p.initial.count));
+  const [kept] = useState(() => (linked || typeof localStorage === 'undefined' ? {} : restore(p.mode)));
+  const [f, setF] = useState<Filters>(() =>
+    linked
+      ? { ...(p.mode === 'exam' ? KEYED : NONE), systems: p.initial!.systems, topics: p.initial!.topics }
+      : (kept.f ?? (p.mode === 'exam' ? KEYED : NONE)),
+  );
   const [mode, setMode] = useState(p.mode);
   // Whether "Has a key" is on only because of exam mode, so switching back to practice takes it off again.
   const auto = useRef(p.mode === 'exam');
@@ -95,12 +124,12 @@ function QuizBuilder(p: Props) {
       setF({ ...f, status: [] });
     }
   };
-  const [count, setCount] = useState(20);
-  const [shuffle, setShuffle] = useState(true);
-  const [shuffleOptions, setShuffleOptions] = useState(false);
-  const [timing, setTiming] = useState<'per' | 'total'>('per');
-  const [per, setPer] = useState(60);
-  const [total, setTotal] = useState(30);
+  const [count, setCount] = useState(p.initial?.count ?? kept.count ?? 10);
+  const [shuffle, setShuffle] = useState(kept.shuffle ?? true);
+  const [shuffleOptions, setShuffleOptions] = useState(kept.shuffleOptions ?? false);
+  const [timing, setTiming] = useState<'per' | 'total'>(kept.timing ?? 'per');
+  const [per, setPer] = useState(kept.per ?? 60);
+  const [total, setTotal] = useState(kept.total ?? 30);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
@@ -117,6 +146,16 @@ function QuizBuilder(p: Props) {
   const presets = useMemo(() => {
     const c = (g: Partial<Filters>) => p.pool.filter(matcher({ ...NONE, ...g }, p.mine)).length;
     return [
+      {
+        key: 'smart',
+        icon: Sparkles,
+        title: 'Smart 10',
+        sub: 'Due mistakes, then weak topics, then new questions',
+        meta: '10 questions · practice',
+        timed: false,
+        n: c({ status: ['keyed'] }),
+        body: { mode: 'quiz', filters: {}, count: 10 } as Body,
+      },
       ...p.papers.map(([k, label]) => ({
         key: k,
         icon: FileText,
@@ -168,7 +207,7 @@ function QuizBuilder(p: Props) {
   const start = async (key: string, body: Body) => {
     setBusy(key);
     setErr('');
-    const r = await fetch('/api/exams', {
+    const r = await fetch(key === 'smart' ? '/api/exams/smart' : '/api/exams', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -179,8 +218,14 @@ function QuizBuilder(p: Props) {
     setBusy('');
     setErr(r.error || 'Could not start.');
   };
-  const custom = () =>
-    start('custom', {
+  const custom = () => {
+    try {
+      localStorage.setItem(
+        SAVED(mode),
+        JSON.stringify({ f, count, shuffle, shuffleOptions, timing, per, total } satisfies Saved),
+      );
+    } catch {}
+    return start('custom', {
       mode,
       filters: f,
       count: n,
@@ -190,6 +235,7 @@ function QuizBuilder(p: Props) {
       perQuestion: per,
       totalMinutes: total,
     });
+  };
 
   const chip = (on: boolean, label: string, k: number, onClick: () => void, key: string) => (
     <button key={key} type="button" className="chip" aria-pressed={on} onClick={onClick} disabled={!on && k === 0}>
@@ -245,6 +291,22 @@ function QuizBuilder(p: Props) {
           <h2 id="h-custom" className="text-sm font-medium text-muted">
             Or build your own
           </h2>
+          {!!f.topics?.length && (
+            <Group title="Topic" hint="from the link you followed">
+              {f.topics.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="chip"
+                  aria-pressed="true"
+                  onClick={() => setF({ ...f, topics: f.topics!.filter((x) => x !== t) })}
+                  aria-label={`Remove topic filter: ${p.topicTitles?.[t] ?? t}`}
+                >
+                  {p.topicTitles?.[t] ?? t} ×
+                </button>
+              ))}
+            </Group>
+          )}
           <Group title="Paper" hint="none selected means all">
             {p.papers.map(([k, l]) =>
               chip(

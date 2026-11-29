@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { db, now } from './db';
 import { recordAttempt, type Confidence } from './progress';
-import { mcqTopics, questionTopics } from './analytics';
+import { mcqTopics, questionTopics, weakOnly } from './analytics';
 import { facts, images, mcqs, shortFile, SYSTEMS, topicBySlug, type Fact, type Mcq } from '../lib/data';
 import {
   HISTORIES,
@@ -86,6 +86,7 @@ export const pool: PoolItem[] = usable.map((m) => ({
   qid: m.qid,
   paper: m.paper,
   system: deriveSystem(m),
+  topics: mcqTopics.get(m.qid) ?? [],
   keyed: !!m.key && !isContested(m.verdict), // a key that can be scored; disputed keys are their own set
   disputed: isContested(m.verdict),
   notBlind: m.notBlind,
@@ -167,6 +168,7 @@ export function parseBuild(b: any): Build | string {
     filters: {
       papers: strs(f.papers, Object.keys(PAPERS)),
       systems: strs(f.systems, Object.keys(SYSTEMS)),
+      topics: strs(f.topics, [...topicBySlug.keys()]),
       status: strs(
         f.status,
         STATUSES.map(([s]) => s),
@@ -225,6 +227,55 @@ export function createExam(userId: number, b: Build): number | string {
     { filters: b.filters, shuffle: b.shuffle, shuffleOptions: b.shuffleOptions, perQuestion: b.perQuestion || null },
     items,
     b.mode === 'exam' ? seconds : null,
+  );
+}
+
+/**
+ * "Smart 10": the scorable questions that most need practice, in order: mistakes due again, questions on weak
+ * topics not yet got right, questions never tried, then the ones answered right longest ago.
+ */
+export function smartPick(userId: number, count = 10): string[] {
+  const keyed = pool.filter((p) => p.keyed);
+  const due = new Set(
+    (
+      db
+        .prepare('SELECT qid FROM mistakes WHERE user_id = ? AND cleared_at IS NULL AND due <= ? ORDER BY due')
+        .all(userId, now()) as { qid: string }[]
+    ).map((r) => r.qid),
+  );
+  const last = new Map(
+    (
+      db
+        .prepare('SELECT qid, MAX(created_at) at, correct FROM mcq_attempts WHERE user_id = ? GROUP BY qid')
+        .all(userId) as { qid: string; at: number; correct: number | null }[]
+    ).map((r) => [r.qid, r]),
+  );
+  const weak = new Set(weakOnly(userId, 5).map((w) => w.slug));
+  const rank = (p: PoolItem) => {
+    const a = last.get(p.qid);
+    if (due.has(p.qid)) return 0;
+    if (a?.correct !== 1 && p.topics.some((t) => weak.has(t))) return 1;
+    if (!a) return 2;
+    return 3;
+  };
+  return shuffled(keyed)
+    .map((p) => ({ p, r: rank(p), at: last.get(p.qid)?.at ?? 0 }))
+    .sort((a, b) => a.r - b.r || (a.r === 3 ? a.at - b.at : 0))
+    .slice(0, count)
+    .map((x) => x.p.qid);
+}
+
+/** A practice quiz of the Smart picks. */
+export function createSmart(userId: number, count = 10): number | string {
+  const picked = smartPick(userId, Math.max(1, Math.min(40, count)));
+  if (!picked.length) return 'No questions to practise yet.';
+  return insert(
+    userId,
+    'quiz',
+    `Smart ${picked.length}`,
+    { smart: true, shuffle: false, shuffleOptions: false, perQuestion: null },
+    picked.map((q) => ({ q })),
+    null,
   );
 }
 

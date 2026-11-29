@@ -4,6 +4,8 @@ export type PoolItem = {
   qid: string;
   paper: string;
   system: string;
+  /** The topics the question is about. */
+  topics: string[];
   keyed: boolean;
   disputed: boolean;
   notBlind: boolean;
@@ -13,6 +15,8 @@ export type History = 'any' | 'unanswered' | 'wrong' | 'marked' | 'weak'; // wea
 export interface Filters {
   papers: string[];
   systems: string[];
+  /** Topic slugs; empty means any. */
+  topics?: string[];
   status: Status[];
   history: History;
 }
@@ -82,6 +86,7 @@ export function matcher(f: Filters, mine: Mine) {
   return (p: PoolItem) =>
     (!f.papers.length || f.papers.includes(p.paper)) &&
     (!f.systems.length || f.systems.includes(p.system)) &&
+    (!f.topics?.length || f.topics.some((t) => p.topics.includes(t))) &&
     (!f.status.length || f.status.some((s) => STATUS_TEST[s](p))) &&
     (f.history === 'any' ||
       (f.history === 'unanswered' && !answered.has(p.qid)) ||

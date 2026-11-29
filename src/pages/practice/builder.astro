@@ -2,11 +2,19 @@
 import App from '../../layouts/App.astro';
 import QuizBuilder from '../../components/islands/QuizBuilder';
 import { mine, pool } from '../../server/exams';
-import { SYSTEMS, systemOrder } from '../../lib/data';
+import { SYSTEMS, systemOrder, topicBySlug } from '../../lib/data';
 import { PAPERS } from '../../lib/quiz';
 import '../../styles/practice.css';
 
 const mode = Astro.url.searchParams.get('mode') === 'exam' ? 'exam' : 'quiz';
+// Deep links: ?topic=<slug> (repeatable), ?system=<key>, ?count=<n>.
+const sp = Astro.url.searchParams;
+const initial = {
+  topics: sp.getAll('topic').filter((s) => topicBySlug.has(s)),
+  systems: sp.getAll('system').filter((s) => s in SYSTEMS),
+  count: Math.min(200, Math.max(1, Number(sp.get('count')))) || null,
+};
+const topicTitles = Object.fromEntries(initial.topics.map((s) => [s, topicBySlug.get(s)!.title]));
 const systems = [...systemOrder, 'other']
   .filter((s) => pool.some((p) => p.system === s))
   .map((s) => [s, SYSTEMS[s].label] as [string, string]);
@@ -28,6 +36,8 @@ const systems = [...systemOrder, 'other']
       papers={Object.entries(PAPERS)}
       systems={systems}
       mode={mode}
+      initial={initial}
+      topicTitles={topicTitles}
     />
   </div>
 </App>

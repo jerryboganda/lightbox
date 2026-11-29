@@ -83,7 +83,13 @@ describe('builder input', () => {
       },
       title: 'a\u0000b'.repeat(60),
     });
-    expect(b.filters).toEqual({ papers: ['FEB2025'], systems: ['chest'], status: ['keyed'], history: 'any' });
+    expect(b.filters).toEqual({
+      papers: ['FEB2025'],
+      systems: ['chest'],
+      topics: [],
+      status: ['keyed'],
+      history: 'any',
+    });
     expect(b.title.length).toBeLessThanOrEqual(80);
     expect(b.title).not.toMatch(/\u0000/);
   });

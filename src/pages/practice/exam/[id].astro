@@ -35,6 +35,25 @@ if (!e.finished_at) {
 } else r = results(e);
 
 const shuffled = itemsOf(e).some((i) => i.o);
+// Where the marks went: the topics behind wrong answers, worst first, for Fix-it and "10 more like these".
+const missedTopics = r
+  ? [
+      ...r.rows
+        .filter((x) => x.correct === 0)
+        .flatMap((x) => x.topics)
+        .reduce(
+          (m, t) => m.set(t.slug, { ...t, n: (m.get(t.slug)?.n ?? 0) + 1 }),
+          new Map<string, { slug: string; title: string; href: string; n: number }>(),
+        )
+        .values(),
+    ].sort((a, b) => b.n - a.n)
+  : [];
+const moreLike = missedTopics.length
+  ? `/practice/builder?${missedTopics
+      .slice(0, 3)
+      .map((t) => `topic=${t.slug}`)
+      .join('&')}&count=10`
+  : null;
 const fix = configOf(e).fix;
 const bars = r
   ? ([
@@ -121,8 +140,45 @@ const filters = r
               <Icon name="SlidersHorizontal" size={16} />
               New quiz
             </a>
+            <a href="/practice/history" class="btn btn-ghost">
+              <Icon name="History" size={16} />
+              All sessions
+            </a>
           </div>
         </header>
+
+        {r.wrong > 0 && (
+          <section
+            class="panel reveal mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm"
+            style="--i:1"
+            aria-label="What next"
+          >
+            <p class="min-w-0 flex-1">
+              <span class="num text-ink">{r.wrong}</span> wrong answer{r.wrong === 1 ? '' : 's'} joined your mistake
+              bank. They come back tomorrow, then after 3, 7 and 21 days.
+              {missedTopics[0] && (
+                <>
+                  {' '}
+                  Most missed: <span class="text-ink">{missedTopics[0].title}</span>.
+                </>
+              )}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              {missedTopics[0] && (
+                <a href={`/fix/${missedTopics[0].slug}`} class="btn btn-sm btn-primary">
+                  <Icon name="Wrench" size={15} />
+                  Fix {missedTopics[0].title}
+                </a>
+              )}
+              {moreLike && (
+                <a href={moreLike} class="btn btn-sm">
+                  <Icon name="Repeat" size={15} />
+                  10 more like these
+                </a>
+              )}
+            </div>
+          </section>
+        )}
 
         <div class="rbento mt-6">
           <section class="panel tile r-score reveal" style="--i:1" aria-labelledby="h-score">
@@ -345,6 +401,22 @@ const filters = r
         count.textContent = `Showing ${n} of ${items.length} questions`;
       }),
     );
+    // j and k step through the questions on show.
+    if (!(window as any).lbResultKeys) {
+      (window as any).lbResultKeys = true;
+      document.addEventListener('keydown', (ev) => {
+        const t = ev.target as HTMLElement;
+        if (/input|textarea|select/i.test(t.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+        if (ev.key !== 'j' && ev.key !== 'k') return;
+        const shown = [...document.querySelectorAll<HTMLElement>('[data-rlist] > li')].filter((li) => !li.hidden);
+        if (!shown.length) return;
+        const at = shown.findIndex((li) => li.contains(document.activeElement));
+        const next = shown[Math.max(0, Math.min(shown.length - 1, at + (ev.key === 'j' ? 1 : -1)))];
+        next.tabIndex = -1;
+        next.focus();
+        next.scrollIntoView({ block: 'start', behavior: 'auto' });
+      });
+    }
   }
   init();
   document.addEventListener('astro:after-swap', init);
