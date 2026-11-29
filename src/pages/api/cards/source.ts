@@ -6,5 +6,18 @@ import { fail } from '../../../server/personal';
 export const GET: APIRoute = ({ url }) => {
   const f = factById.get(url.searchParams.get('fact') ?? '');
   const t = f && topicBySlug.get(f.topics[0]);
-  return f ? Response.json({ id: f.id, fact: f.fact, file: f.file, unit: f.unit, label: f.label, system: SYSTEMS[f.system]?.label ?? '', topic: t ? { slug: t.slug, title: t.title } : null }, { headers: { 'cache-control': 'private, max-age=3600' } }) : fail('Unknown fact.', 404);
+  return f
+    ? Response.json(
+        {
+          id: f.id,
+          fact: f.fact,
+          file: f.file,
+          unit: f.unit,
+          label: f.label,
+          system: SYSTEMS[f.system]?.label ?? '',
+          topic: t ? { slug: t.slug, title: t.title } : null,
+        },
+        { headers: { 'cache-control': 'private, max-age=3600' } },
+      )
+    : fail('Unknown fact.', 404);
 };

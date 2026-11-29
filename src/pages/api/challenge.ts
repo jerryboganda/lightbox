@@ -7,5 +7,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const id = startChallenge(locals.user!.id);
   const json = request.headers.get('accept')?.includes('application/json');
   if (typeof id === 'string') return json ? fail(id) : redirect('/class?challenge=unavailable', 303);
-  return json ? Response.json({ id, href: `/practice/exam/${id}` }, { status: 201 }) : redirect(`/practice/exam/${id}`, 303);
+  return json
+    ? Response.json({ id, href: `/practice/exam/${id}` }, { status: 201 })
+    : redirect(`/practice/exam/${id}`, 303);
 };

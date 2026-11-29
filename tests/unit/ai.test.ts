@@ -2,29 +2,80 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import {
-  AI, MSG, approvedMcqs, callModel, chatMessages, citeIds, createChat, deleteChat, disputeRecord, explainFact, generateMcqs, getChat, parseMcqs,
-  pendingCount, quota, renameChat, retrieve, sse, sseData, summariseDispute, topicFacts, tutorReply, validateMcq,
+  AI,
+  MSG,
+  approvedMcqs,
+  callModel,
+  chatMessages,
+  citeIds,
+  createChat,
+  deleteChat,
+  disputeRecord,
+  explainFact,
+  generateMcqs,
+  getChat,
+  parseMcqs,
+  pendingCount,
+  quota,
+  renameChat,
+  retrieve,
+  sse,
+  sseData,
+  summariseDispute,
+  topicFacts,
+  tutorReply,
+  validateMcq,
 } from '../../src/server/ai';
 import { facts, mcqs, topicBySlug } from '../../src/lib/data';
 
 // The gateway is always mocked: no key exists on this machine and none is ever needed for tests.
 const enc = new TextEncoder();
-const stream = (chunks: string[]) => new Response(new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(enc.encode(x)); c.close(); } }), { headers: { 'content-type': 'text/event-stream' } });
-const deltas = (...parts: string[]) => stream([...parts.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`), 'data: [DONE]\n\n']);
-const json = (content: string, tokens = 42) => Response.json({ choices: [{ message: { content } }], usage: { total_tokens: tokens } });
+const stream = (chunks: string[]) =>
+  new Response(
+    new ReadableStream({
+      start(c) {
+        for (const x of chunks) c.enqueue(enc.encode(x));
+        c.close();
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+const deltas = (...parts: string[]) =>
+  stream([
+    ...parts.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`),
+    'data: [DONE]\n\n',
+  ]);
+const json = (content: string, tokens = 42) =>
+  Response.json({ choices: [{ message: { content } }], usage: { total_tokens: tokens } });
 async function run<R>(g: AsyncGenerator<string, R>) {
-  let text = '', r = await g.next();
-  while (!r.done) { text += r.value; r = await g.next(); }
+  let text = '',
+    r = await g.next();
+  while (!r.done) {
+    text += r.value;
+    r = await g.next();
+  }
   return { text, result: r.value };
 }
 const call = (userId: number, o: Partial<Parameters<typeof callModel>[0]> = {}) =>
-  callModel({ kind: 'tutor', userId, session: `lightbox-u${userId}-test`, messages: [{ role: 'user', content: 'hi' }], ...o });
+  callModel({
+    kind: 'tutor',
+    userId,
+    session: `lightbox-u${userId}-test`,
+    messages: [{ role: 'user', content: 'hi' }],
+    ...o,
+  });
 
 let fetchMock = vi.fn();
 const ids: Record<string, number> = {};
 const idOf = (u: string) => (db.prepare('SELECT id FROM users WHERE username = ?').get(u) as { id: number }).id;
 beforeAll(async () => {
-  for (const [u, role] of [['ai-m1', 'member'], ['ai-m2', 'member'], ['ai-m3', 'member'], ['ai-m4', 'member'], ['ai-admin', 'admin']] as const) {
+  for (const [u, role] of [
+    ['ai-m1', 'member'],
+    ['ai-m2', 'member'],
+    ['ai-m3', 'member'],
+    ['ai-m4', 'member'],
+    ['ai-admin', 'admin'],
+  ] as const) {
     await createUser(null, u, u, role, 'test-pass-123');
     ids[u] = idOf(u);
   }
@@ -36,7 +87,11 @@ beforeEach(() => {
   for (const k of ['AI_MODEL', 'AI_BASE_URL', 'AI_FALLBACK', 'AI_FALLBACK_MODEL', 'AI_DAILY_CAP']) vi.stubEnv(k, '');
   db.exec('DELETE FROM ai_usage; DELETE FROM ai_cache;');
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); AI.queueMs = 8_000; });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  AI.queueMs = 8_000;
+});
 
 describe('gateway', () => {
   it('sends the Go headers, model and key from the environment, and counts usage', async () => {
@@ -46,10 +101,24 @@ describe('gateway', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://opencode.ai/zen/go/v1/chat/completions');
     expect(init.method).toBe('POST');
-    expect(init.headers).toEqual({ authorization: 'Bearer test-key', 'content-type': 'application/json', 'x-opencode-session': 'lightbox-u7-c9', 'user-agent': 'lightbox-tutor/1.0' });
-    expect(JSON.parse(init.body)).toMatchObject({ model: 'deepseek-v4.1-flash', reasoning_effort: 'max', stream: false, max_tokens: 300, messages: [{ role: 'user', content: 'hi' }] });
+    expect(init.headers).toEqual({
+      authorization: 'Bearer test-key',
+      'content-type': 'application/json',
+      'x-opencode-session': 'lightbox-u7-c9',
+      'user-agent': 'lightbox-tutor/1.0',
+    });
+    expect(JSON.parse(init.body)).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      reasoning_effort: 'max',
+      stream: false,
+      max_tokens: 300,
+      messages: [{ role: 'user', content: 'hi' }],
+    });
     expect(result).toMatchObject({ cached: false, tokens: 42, quota: { used: 1, cap: 30 } });
-    expect(db.prepare('SELECT n, tokens FROM ai_usage WHERE user_id = ?').get(ids['ai-m1'])).toEqual({ n: 1, tokens: 42 });
+    expect(db.prepare('SELECT n, tokens FROM ai_usage WHERE user_id = ?').get(ids['ai-m1'])).toEqual({
+      n: 1,
+      tokens: 42,
+    });
 
     vi.stubEnv('AI_MODEL', 'other-model');
     vi.stubEnv('AI_BASE_URL', 'http://localhost:9/v1/');
@@ -107,7 +176,8 @@ describe('gateway', () => {
   });
 
   it('streams deltas whatever the chunking and stops at [DONE]', async () => {
-    const body = 'data: {"choices":[{"delta":{"content":"Hel"}}]}\r\n\r\n: keep-alive\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":"lo"}}],"usage":{"total_tokens":9}}\n\ndata: [DONE]\n\ndata: {"choices":[{"delta":{"content":"IGNORED"}}]}\n\n';
+    const body =
+      'data: {"choices":[{"delta":{"content":"Hel"}}]}\r\n\r\n: keep-alive\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":"lo"}}],"usage":{"total_tokens":9}}\n\ndata: [DONE]\n\ndata: {"choices":[{"delta":{"content":"IGNORED"}}]}\n\n';
     fetchMock.mockResolvedValue(stream(body.match(/[\s\S]{1,7}/g)!));
     const parts: string[] = [];
     const g = call(ids['ai-m1'], { stream: true });
@@ -123,15 +193,20 @@ describe('gateway', () => {
     AI.queueMs = 80;
     const gates: (() => void)[] = [];
     fetchMock.mockImplementation(() => new Promise((res) => gates.push(() => res(json('done')))));
-    const p1 = run(call(ids['ai-m1'])), p2 = run(call(ids['ai-m2']));
+    const p1 = run(call(ids['ai-m1'])),
+      p2 = run(call(ids['ai-m2']));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    await expect(run(call(ids['ai-m1']))).rejects.toMatchObject({ status: 429, message: 'Wait for your current AI answer to finish.' });
+    await expect(run(call(ids['ai-m1']))).rejects.toMatchObject({
+      status: 429,
+      message: 'Wait for your current AI answer to finish.',
+    });
     await expect(run(call(ids['ai-m3']))).rejects.toMatchObject({ status: 429, message: MSG.busy });
     const p4 = run(call(ids['ai-m4'])); // waits for a free slot
     gates[0]();
     await p1;
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    gates[1](); gates[2]();
+    gates[1]();
+    gates[2]();
     await expect(Promise.all([p2, p4])).resolves.toHaveLength(2);
     expect(quota(ids['ai-m3']).used).toBe(0);
   });
@@ -139,8 +214,13 @@ describe('gateway', () => {
   it('neither sends nor counts a request whose student left while it was queued', async () => {
     AI.queueMs = 2_000;
     const gates: (() => void)[] = [];
-    fetchMock.mockImplementation((_url: string, init: RequestInit) => (init.signal?.aborted ? Promise.reject(init.signal.reason) : new Promise((res) => gates.push(() => res(json('done'))))));
-    const p1 = run(call(ids['ai-m1'])), p2 = run(call(ids['ai-m2']));
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      init.signal?.aborted
+        ? Promise.reject(init.signal.reason)
+        : new Promise((res) => gates.push(() => res(json('done')))),
+    );
+    const p1 = run(call(ids['ai-m1'])),
+      p2 = run(call(ids['ai-m2']));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     const ac = new AbortController();
     const p3 = run(call(ids['ai-m3'], { signal: ac.signal })); // queued behind the two in flight
@@ -156,11 +236,17 @@ describe('gateway', () => {
 
 describe('grounding and citations', () => {
   it('retrieves facts for a question', () => {
-    expect(retrieve('right middle lobe collapse lateral view').slice(0, 3).map((f) => f.id)).toContain('F-M-001');
+    expect(
+      retrieve('right middle lobe collapse lateral view')
+        .slice(0, 3)
+        .map((f) => f.id),
+    ).toContain('F-M-001');
   });
 
   it('keeps only real ids that were given to the model', () => {
-    expect(citeIds('A [F-M-001]. B [F-NOPE-999], C [F-M-002, F-M-001].', ['F-M-001', 'F-NOPE-999'])).toEqual(['F-M-001']);
+    expect(citeIds('A [F-M-001]. B [F-NOPE-999], C [F-M-002, F-M-001].', ['F-M-001', 'F-NOPE-999'])).toEqual([
+      'F-M-001',
+    ]);
   });
 
   it('caches explanations for the class and lets admins regenerate', async () => {
@@ -199,7 +285,9 @@ describe('tutor chats', () => {
     expect(renameChat(ids['ai-m1'], id, 'x'.repeat(81))).toBe(false);
     expect(renameChat(ids['ai-m1'], id, 'Defecography revision')).toBe(true);
     expect(createChat(ids['ai-m1'], 'Hi', 'no-such-topic')).toHaveProperty('error');
-    expect(getChat(ids['ai-m1'], (createChat(ids['ai-m1'], 'q'.repeat(300), null) as { id: number }).id)!.title).toHaveLength(80);
+    expect(
+      getChat(ids['ai-m1'], (createChat(ids['ai-m1'], 'q'.repeat(300), null) as { id: number }).id)!.title,
+    ).toHaveLength(80);
     expect(deleteChat(ids['ai-m1'], id)).toBe(true);
   });
 
@@ -228,7 +316,10 @@ describe('tutor chats', () => {
     await run(tutorReply(u, id, { retry: true }));
     expect(chatMessages(u, id)!.map((m) => m.content)).toEqual(['What is assessed?', 'Second take.']);
     await run(tutorReply(u, id, { text: 'And then?' }));
-    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body).messages.slice(1, 3)).toEqual([{ role: 'user', content: 'What is assessed?' }, { role: 'assistant', content: 'Second take.' }]);
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body).messages.slice(1, 3)).toEqual([
+      { role: 'user', content: 'What is assessed?' },
+      { role: 'assistant', content: 'Second take.' },
+    ]);
 
     await expect(run(tutorReply(ids['ai-m1'], id, { text: 'hi' }))).rejects.toMatchObject({ status: 404 });
     await expect(run(tutorReply(u, id, { text: 'x'.repeat(2001) }))).rejects.toMatchObject({ status: 400 });
@@ -273,48 +364,110 @@ describe('tutor chats', () => {
 
 describe('generated MCQs', () => {
   const allowed = new Set(['F-M-001', 'F-M-002']);
-  const good = { stem: 'Which sign is classic for right middle lobe collapse?', options: { A: 'Loss of right heart border', B: 'Loss of left heart border', C: 'Air bronchogram', D: 'Deep sulcus' }, key: 'A', explanation: 'It silhouettes the right atrium [F-M-001].', fact_ids: ['F-M-001', 'F-X-999'] };
+  const good = {
+    stem: 'Which sign is classic for right middle lobe collapse?',
+    options: {
+      A: 'Loss of right heart border',
+      B: 'Loss of left heart border',
+      C: 'Air bronchogram',
+      D: 'Deep sulcus',
+    },
+    key: 'A',
+    explanation: 'It silhouettes the right atrium [F-M-001].',
+    fact_ids: ['F-M-001', 'F-X-999'],
+  };
 
   it('validates and repairs single questions', () => {
     expect(validateMcq(good, allowed)).toEqual({ ...good, fact_ids: ['F-M-001'] });
-    const repaired = validateMcq({ question: good.stem, options: ['A) Loss of right heart border', 'B. Air bronchogram', 'Deep sulcus', 'Hilar elevation', 'Pleural effusion'], answer: 'air bronchogram', rationale: 'See [F-M-002].' }, allowed);
-    expect(repaired).toMatchObject({ options: { A: 'Loss of right heart border', B: 'Air bronchogram', E: 'Pleural effusion' }, key: 'B', fact_ids: ['F-M-002'] });
-    expect(validateMcq({ ...good, options: { b: 'one', c: 'two', d: 'three', e: 'four' }, key: 'c' }, allowed)).toMatchObject({ key: 'B', options: { A: 'one' } });
+    const repaired = validateMcq(
+      {
+        question: good.stem,
+        options: [
+          'A) Loss of right heart border',
+          'B. Air bronchogram',
+          'Deep sulcus',
+          'Hilar elevation',
+          'Pleural effusion',
+        ],
+        answer: 'air bronchogram',
+        rationale: 'See [F-M-002].',
+      },
+      allowed,
+    );
+    expect(repaired).toMatchObject({
+      options: { A: 'Loss of right heart border', B: 'Air bronchogram', E: 'Pleural effusion' },
+      key: 'B',
+      fact_ids: ['F-M-002'],
+    });
+    expect(
+      validateMcq({ ...good, options: { b: 'one', c: 'two', d: 'three', e: 'four' }, key: 'c' }, allowed),
+    ).toMatchObject({ key: 'B', options: { A: 'one' } });
     for (const bad of [
-      { ...good, key: 'E' }, { ...good, options: { A: 'a', B: 'b', C: 'c' } }, { ...good, options: { A: 'Same', B: 'same', C: 'c', D: 'd' } },
-      { ...good, fact_ids: ['F-X-999'], explanation: 'No ids.' }, { ...good, explanation: '' }, { ...good, stem: 'Too short' },
-      { ...good, options: { ...good.options, D: 'All of the above' } }, 'not an object', null,
-    ]) expect(validateMcq(bad, allowed)).toBeNull();
+      { ...good, key: 'E' },
+      { ...good, options: { A: 'a', B: 'b', C: 'c' } },
+      { ...good, options: { A: 'Same', B: 'same', C: 'c', D: 'd' } },
+      { ...good, fact_ids: ['F-X-999'], explanation: 'No ids.' },
+      { ...good, explanation: '' },
+      { ...good, stem: 'Too short' },
+      { ...good, options: { ...good.options, D: 'All of the above' } },
+      'not an object',
+      null,
+    ])
+      expect(validateMcq(bad, allowed)).toBeNull();
   });
 
   it('parses JSON with fences or prose around it', () => {
-    expect(parseMcqs('```json\n{"mcqs":[' + JSON.stringify(good) + ',{"stem":"bad"}]}\n```', allowed)).toMatchObject({ rejected: 1, items: [{ key: 'A' }] });
+    expect(parseMcqs('```json\n{"mcqs":[' + JSON.stringify(good) + ',{"stem":"bad"}]}\n```', allowed)).toMatchObject({
+      rejected: 1,
+      items: [{ key: 'A' }],
+    });
     expect(parseMcqs('Here you go: [' + JSON.stringify(good) + ']', allowed).items).toHaveLength(1);
     expect(parseMcqs('Sorry, I cannot.', allowed)).toEqual({ items: [], rejected: 0 });
   });
 
   it('writes pending rows from verified facts only and tells the admins', async () => {
     const t = topicBySlug.get('defecography')!;
-    const verified = topicFacts(t).filter((f) => f.status === 'verified').map((f) => f.id);
-    const other = topicFacts(t).filter((f) => f.status !== 'verified').map((f) => f.id);
+    const verified = topicFacts(t)
+      .filter((f) => f.status === 'verified')
+      .map((f) => f.id);
+    const other = topicFacts(t)
+      .filter((f) => f.status !== 'verified')
+      .map((f) => f.id);
     const q = { ...good, explanation: `Because [${verified[0]}].`, fact_ids: [verified[0]] };
     fetchMock.mockImplementation(async () => deltas(JSON.stringify({ mcqs: [q, { ...q, key: 'Z' }] })));
     const u = ids['ai-m2'];
     const r = await generateMcqs(u, { topicSlug: t.slug, n: 2 });
-    expect(r).toMatchObject({ rejected: 1, items: [{ key: 'A', fact_ids: [verified[0]], facts: [{ id: verified[0] }] }] });
+    expect(r).toMatchObject({
+      rejected: 1,
+      items: [{ key: 'A', fact_ids: [verified[0]], facts: [{ id: verified[0] }] }],
+    });
     const prompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content as string;
     for (const id of verified) expect(prompt).toContain(`[${id}]`);
     for (const id of other) expect(prompt).not.toContain(`[${id}]`);
-    expect(db.prepare('SELECT status, created_by, topic_slug FROM ai_mcqs WHERE id = ?').get(r.items[0].id)).toEqual({ status: 'pending', created_by: u, topic_slug: t.slug });
+    expect(db.prepare('SELECT status, created_by, topic_slug FROM ai_mcqs WHERE id = ?').get(r.items[0].id)).toEqual({
+      status: 'pending',
+      created_by: u,
+      topic_slug: t.slug,
+    });
     expect(pendingCount(u)).toBe(1);
-    expect(db.prepare("SELECT title, href FROM notifications WHERE user_id = ? AND kind = 'ai-mcq'").all(ids['ai-admin'])).toEqual([{ title: '1 AI MCQ await review', href: '/admin?tab=ai' }]);
+    expect(
+      db.prepare("SELECT title, href FROM notifications WHERE user_id = ? AND kind = 'ai-mcq'").all(ids['ai-admin']),
+    ).toEqual([{ title: '1 AI MCQ await review', href: '/admin?tab=ai' }]);
     expect(approvedMcqs().some((x) => x.id === r.items[0].id)).toBe(false);
     db.prepare("UPDATE ai_mcqs SET status = 'approved' WHERE id = ?").run(r.items[0].id);
-    expect(approvedMcqs().find((x) => x.id === r.items[0].id)).toMatchObject({ system: t.system, topic: { slug: t.slug }, facts: [{ id: verified[0] }] });
+    expect(approvedMcqs().find((x) => x.id === r.items[0].id)).toMatchObject({
+      system: t.system,
+      topic: { slug: t.slug },
+      facts: [{ id: verified[0] }],
+    });
 
-    for (const n of [0, 6, '3', 2.5]) await expect(generateMcqs(u, { topicSlug: t.slug, n })).rejects.toMatchObject({ status: 400 });
+    for (const n of [0, 6, '3', 2.5])
+      await expect(generateMcqs(u, { topicSlug: t.slug, n })).rejects.toMatchObject({ status: 400 });
     await expect(generateMcqs(u, { topicSlug: 'nope', n: 1 })).rejects.toMatchObject({ status: 400 });
-    await expect(generateMcqs(u, { topicSlug: 'mr-spectroscopy', n: 1 })).rejects.toMatchObject({ status: 400, message: /no verified facts/ });
+    await expect(generateMcqs(u, { topicSlug: 'mr-spectroscopy', n: 1 })).rejects.toMatchObject({
+      status: 400,
+      message: /no verified facts/,
+    });
     fetchMock.mockImplementation(async () => deltas('not json at all'));
     await expect(generateMcqs(u, { factIds: [verified[0]], n: 1 })).rejects.toMatchObject({ status: 502 });
   });

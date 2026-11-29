@@ -8,7 +8,11 @@ import StudyTimer from '../components/islands/StudyTimer';
 import NotificationBell from '../components/islands/NotificationBell';
 import { db, now } from '../server/db';
 import { dueMistakes } from '../server/mistakes';
-interface Props { title: string; crumbs?: { label: string; href?: string }[]; wide?: boolean }
+interface Props {
+  title: string;
+  crumbs?: { label: string; href?: string }[];
+  wide?: boolean;
+}
 const { title, crumbs = [], wide = false } = Astro.props;
 const user = Astro.locals.user!;
 const path = Astro.url.pathname;
@@ -29,72 +33,210 @@ const TAB_HREFS = ['/', '/study', '/practice', '/library'];
 const TABS = NAV.filter((n) => TAB_HREFS.includes(n.href));
 const MORE = NAV.filter((n) => !TAB_HREFS.includes(n.href));
 const active = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
-const initials = user.displayName.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
+const initials = user.displayName
+  .split(/\s+/)
+  .map((s) => s[0])
+  .join('')
+  .slice(0, 2)
+  .toUpperCase();
 // Cards due now plus mistakes due back: the Practice badge.
-const dueNow = (db.prepare('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?').get(user.id, now()) as { n: number }).n + dueMistakes(user.id).length;
+const dueNow =
+  (db.prepare('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?').get(user.id, now()) as { n: number })
+    .n + dueMistakes(user.id).length;
 const badge = (href: string) => (href === '/practice' && dueNow > 0 ? (dueNow > 99 ? '99+' : String(dueNow)) : null);
 const SHORTCUTS: [string, [string, string][]][] = [
-  ['Everywhere', [['/', 'Search'], ['Ctrl K', 'Search'], ['?', 'Show these shortcuts'], ['g h', 'Home'], ['g s', 'Study'], ['g f', 'Facts'], ['g p', 'Practice'], ['g a', 'Analytics'], ['g l', 'Library'], ['g c', 'Class'], ['g t', 'Tutor'], ['Esc', 'Close a dialog']]],
-  ['Flashcards', [['Space', 'Show the answer, then rate Good'], ['1 2 3 4', 'Again, Hard, Good, Easy']]],
-  ['MCQs', [['A to E', 'Pick an option (or 1 to 5)'], ['Enter', 'Check, then next'], ['← →', 'Previous or next question']]],
-  ['TOACS', [['R', 'Reveal the answer'], ['1 2 3', 'Grade yourself'], ['Z', 'Zoom the image']]],
+  [
+    'Everywhere',
+    [
+      ['/', 'Search'],
+      ['Ctrl K', 'Search'],
+      ['?', 'Show these shortcuts'],
+      ['g h', 'Home'],
+      ['g s', 'Study'],
+      ['g f', 'Facts'],
+      ['g p', 'Practice'],
+      ['g a', 'Analytics'],
+      ['g l', 'Library'],
+      ['g c', 'Class'],
+      ['g t', 'Tutor'],
+      ['Esc', 'Close a dialog'],
+    ],
+  ],
+  [
+    'Flashcards',
+    [
+      ['Space', 'Show the answer, then rate Good'],
+      ['1 2 3 4', 'Again, Hard, Good, Easy'],
+    ],
+  ],
+  [
+    'MCQs',
+    [
+      ['A to E', 'Pick an option (or 1 to 5)'],
+      ['Enter', 'Check, then next'],
+      ['← →', 'Previous or next question'],
+    ],
+  ],
+  [
+    'TOACS',
+    [
+      ['R', 'Reveal the answer'],
+      ['1 2 3', 'Grade yourself'],
+      ['Z', 'Zoom the image'],
+    ],
+  ],
   ['Notes', [['Ctrl S', 'Save a note']]],
 ];
 ---
+
 <Base title={title}>
-  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 btn btn-primary">Skip to content</a>
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 btn btn-primary">
+    Skip to content
+  </a>
   <div class="shell">
     <aside class="rail" aria-label="Main">
-      <a href="/" class="brand" aria-label="Lightbox home"><Logo /><span class="rail-text"><span class="font-medium tracking-tight">Lightbox</span><span class="block text-[11px] text-faint num">FCPS-II radiology</span></span></a>
+      <a href="/" class="brand" aria-label="Lightbox home">
+        <Logo />
+        <span class="rail-text">
+          <span class="font-medium tracking-tight">Lightbox</span>
+          <span class="block text-[11px] text-faint num">FCPS-II radiology</span>
+        </span>
+      </a>
       <nav class="mt-5 flex flex-col gap-1">
         {NAV.map((n, i) => (
-          <>{i > 0 && NAV[i - 1].group !== n.group && <span class="rail-group" aria-hidden="true">{n.group}</span>}
-          <a href={n.href} class:list={['navlink', { on: active(n.href) }]} aria-current={active(n.href) ? 'page' : undefined} title={n.label}>
-            {active(n.href) && <span class="nav-ind" transition:name="nav-ind" />}
-            <Icon name={n.icon} size={19} /><span class="rail-text">{n.label}</span>
-            {badge(n.href) && <span class="nav-badge num" title={`${dueNow} due now`}><span class="sr-only">, </span>{badge(n.href)}<span class="sr-only"> due</span></span>}
-          </a></>
+          <>
+            {i > 0 && NAV[i - 1].group !== n.group && (
+              <span class="rail-group" aria-hidden="true">
+                {n.group}
+              </span>
+            )}
+            <a
+              href={n.href}
+              class:list={['navlink', { on: active(n.href) }]}
+              aria-current={active(n.href) ? 'page' : undefined}
+              title={n.label}
+            >
+              {active(n.href) && <span class="nav-ind" transition:name="nav-ind" />}
+              <Icon name={n.icon} size={19} />
+              <span class="rail-text">{n.label}</span>
+              {badge(n.href) && (
+                <span class="nav-badge num" title={`${dueNow} due now`}>
+                  <span class="sr-only">, </span>
+                  {badge(n.href)}
+                  <span class="sr-only"> due</span>
+                </span>
+              )}
+            </a>
+          </>
         ))}
       </nav>
       <div class="mt-auto flex flex-col gap-1">
         {user.role === 'admin' && (
           <a href="/admin" class:list={['navlink', { on: active('/admin') }]} title="Admin">
-            {active('/admin') && <span class="nav-ind" transition:name="nav-ind" />}<Icon name="UsersRound" size={19} /><span class="rail-text">Admin</span>
+            {active('/admin') && <span class="nav-ind" transition:name="nav-ind" />}
+            <Icon name="UsersRound" size={19} />
+            <span class="rail-text">Admin</span>
           </a>
         )}
         <a href="/account" class:list={['navlink', { on: active('/account') }]} title="Account">
-          {active('/account') && <span class="nav-ind" transition:name="nav-ind" />}<Icon name="Settings2" size={19} /><span class="rail-text">Account</span>
+          {active('/account') && <span class="nav-ind" transition:name="nav-ind" />}
+          <Icon name="Settings2" size={19} />
+          <span class="rail-text">Account</span>
         </a>
-        <button type="button" class="navlink rail-toggle" data-rail-toggle title="Collapse sidebar" aria-label="Toggle sidebar"><Icon name="PanelLeft" size={19} /><span class="rail-text">Collapse</span></button>
+        <button
+          type="button"
+          class="navlink rail-toggle"
+          data-rail-toggle
+          title="Collapse sidebar"
+          aria-label="Toggle sidebar"
+        >
+          <Icon name="PanelLeft" size={19} />
+          <span class="rail-text">Collapse</span>
+        </button>
       </div>
     </aside>
 
     <div class="col">
       <header class="topbar">
-        <a href="/" class="mobile-brand" aria-label="Lightbox home"><Logo /></a>
+        <a href="/" class="mobile-brand" aria-label="Lightbox home">
+          <Logo />
+        </a>
         <nav aria-label="Breadcrumb" class="min-w-0 flex-1">
           <ol class="flex items-center gap-2 text-sm min-w-0">
-            {crumbs.map((c) => <li class="flex items-center gap-2 text-muted shrink-0 max-md:hidden">{c.href ? <a href={c.href} class="hover:text-ink transition-colors">{c.label}</a> : c.label}<Icon name="ChevronRight" size={14} class="text-faint" /></li>)}
+            {crumbs.map((c) => (
+              <li class="flex items-center gap-2 text-muted shrink-0 max-md:hidden">
+                {c.href ? (
+                  <a href={c.href} class="hover:text-ink transition-colors">
+                    {c.label}
+                  </a>
+                ) : (
+                  c.label
+                )}
+                <Icon name="ChevronRight" size={14} class="text-faint" />
+              </li>
+            ))}
             <li class="truncate font-medium">{title}</li>
           </ol>
         </nav>
         <button type="button" class="search" data-open-palette aria-label="Search (Ctrl K)">
-          <Icon name="Search" size={16} /><span class="search-text">Search facts, topics, MCQs…</span><span class="kbd search-text">Ctrl K</span>
+          <Icon name="Search" size={16} />
+          <span class="search-text">Search facts, topics, MCQs…</span>
+          <span class="kbd search-text">Ctrl K</span>
         </button>
-        <button type="button" class="btn btn-ghost btn-sm !px-2" data-focus-toggle aria-label="Focus mode" aria-pressed="false" title="Focus mode">
-          <span class="fi-off"><Icon name="Maximize2" size={17} /></span><span class="fi-on"><Icon name="Minimize2" size={17} /></span>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm !px-2"
+          data-focus-toggle
+          aria-label="Focus mode"
+          aria-pressed="false"
+          title="Focus mode"
+        >
+          <span class="fi-off">
+            <Icon name="Maximize2" size={17} />
+          </span>
+          <span class="fi-on">
+            <Icon name="Minimize2" size={17} />
+          </span>
         </button>
         <button type="button" class="btn btn-ghost btn-sm !px-2" data-theme-toggle aria-label="Change theme">
-          <span class="ti-sys"><Icon name="MonitorCog" size={18} /></span><span class="ti-light"><Icon name="Sun" size={18} /></span><span class="ti-dark"><Icon name="Moon" size={18} /></span>
+          <span class="ti-sys">
+            <Icon name="MonitorCog" size={18} />
+          </span>
+          <span class="ti-light">
+            <Icon name="Sun" size={18} />
+          </span>
+          <span class="ti-dark">
+            <Icon name="Moon" size={18} />
+          </span>
         </button>
         <NotificationBell client:idle transition:persist />
-        <button type="button" class="avatar" popovertarget="usermenu" aria-label="Account menu">{initials}</button>
+        <button type="button" class="avatar" popovertarget="usermenu" aria-label="Account menu">
+          {initials}
+        </button>
         <div id="usermenu" popover class="menu panel">
-          <div class="px-3 py-2"><div class="font-medium">{user.displayName}</div><div class="text-xs text-muted num">@{user.username} · {user.role}</div></div>
+          <div class="px-3 py-2">
+            <div class="font-medium">{user.displayName}</div>
+            <div class="text-xs text-muted num">
+              @{user.username} · {user.role}
+            </div>
+          </div>
           <div class="divider my-1"></div>
-          <a href="/account" class="menuitem"><Icon name="Settings2" size={16} />Account and preferences</a>
-          {user.role === 'admin' && <a href="/admin" class="menuitem"><Icon name="UsersRound" size={16} />Admin</a>}
-          <form method="post" action="/api/auth/logout"><button class="menuitem w-full text-left"><Icon name="LogOut" size={16} />Sign out</button></form>
+          <a href="/account" class="menuitem">
+            <Icon name="Settings2" size={16} />
+            Account and preferences
+          </a>
+          {user.role === 'admin' && (
+            <a href="/admin" class="menuitem">
+              <Icon name="UsersRound" size={16} />
+              Admin
+            </a>
+          )}
+          <form method="post" action="/api/auth/logout">
+            <button class="menuitem w-full text-left">
+              <Icon name="LogOut" size={16} />
+              Sign out
+            </button>
+          </form>
         </div>
       </header>
       <main id="main" transition:name="page" class:list={['content', { wide }]}>
@@ -104,35 +246,88 @@ const SHORTCUTS: [string, [string, string][]][] = [
 
     <nav class="tabs" aria-label="Main">
       {TABS.map((n) => (
-        <a href={n.href} class:list={['tab', { on: active(n.href) }]} aria-current={active(n.href) ? 'page' : undefined}>
+        <a
+          href={n.href}
+          class:list={['tab', { on: active(n.href) }]}
+          aria-current={active(n.href) ? 'page' : undefined}
+        >
           {active(n.href) && <span class="tab-ind" transition:name="tab-ind" />}
-          <span class="tab-ic"><Icon name={n.icon} size={20} />{badge(n.href) && <span class="tab-badge num"><span class="sr-only">, </span>{badge(n.href)}<span class="sr-only"> due</span></span>}</span><span>{n.label}</span>
+          <span class="tab-ic">
+            <Icon name={n.icon} size={20} />
+            {badge(n.href) && (
+              <span class="tab-badge num">
+                <span class="sr-only">, </span>
+                {badge(n.href)}
+                <span class="sr-only"> due</span>
+              </span>
+            )}
+          </span>
+          <span>{n.label}</span>
         </a>
       ))}
-      <button type="button" class:list={['tab', { on: MORE.some((n) => active(n.href)) }]} popovertarget="moresheet" aria-label="More pages">
+      <button
+        type="button"
+        class:list={['tab', { on: MORE.some((n) => active(n.href)) }]}
+        popovertarget="moresheet"
+        aria-label="More pages"
+      >
         {MORE.some((n) => active(n.href)) && <span class="tab-ind" transition:name="tab-ind" />}
-        <Icon name="Ellipsis" size={20} /><span>More</span>
+        <Icon name="Ellipsis" size={20} />
+        <span>More</span>
       </button>
     </nav>
     <div id="moresheet" popover class="sheet panel">
       <div class="grid grid-cols-3 gap-2">
         {MORE.map((n) => (
-          <a href={n.href} class:list={['sheet-item', { on: active(n.href) }]} aria-current={active(n.href) ? 'page' : undefined}><Icon name={n.icon} size={20} /><span>{n.label}</span></a>
+          <a
+            href={n.href}
+            class:list={['sheet-item', { on: active(n.href) }]}
+            aria-current={active(n.href) ? 'page' : undefined}
+          >
+            <Icon name={n.icon} size={20} />
+            <span>{n.label}</span>
+          </a>
         ))}
-        <a href="/account" class:list={['sheet-item', { on: active('/account') }]}><Icon name="Settings2" size={20} /><span>Account</span></a>
-        {user.role === 'admin' && <a href="/admin" class:list={['sheet-item', { on: active('/admin') }]}><Icon name="UsersRound" size={20} /><span>Admin</span></a>}
+        <a href="/account" class:list={['sheet-item', { on: active('/account') }]}>
+          <Icon name="Settings2" size={20} />
+          <span>Account</span>
+        </a>
+        {user.role === 'admin' && (
+          <a href="/admin" class:list={['sheet-item', { on: active('/admin') }]}>
+            <Icon name="UsersRound" size={20} />
+            <span>Admin</span>
+          </a>
+        )}
       </div>
     </div>
     <dialog id="kbdhelp" class="kbdhelp" aria-labelledby="kbdhelp-h">
       <div class="kh-head">
-        <h2 id="kbdhelp-h" class="font-medium"><Icon name="Keyboard" size={18} />Keyboard shortcuts</h2>
-        <form method="dialog"><button class="btn btn-ghost btn-sm !px-2" aria-label="Close"><Icon name="X" size={16} /></button></form>
+        <h2 id="kbdhelp-h" class="font-medium">
+          <Icon name="Keyboard" size={18} />
+          Keyboard shortcuts
+        </h2>
+        <form method="dialog">
+          <button class="btn btn-ghost btn-sm !px-2" aria-label="Close">
+            <Icon name="X" size={16} />
+          </button>
+        </form>
       </div>
       <div class="kh-body">
         {SHORTCUTS.map(([group, rows]) => (
           <section>
             <h3>{group}</h3>
-            <dl>{rows.map(([k, label]) => <div><dt>{k.split(' ').map((p) => <span class="kbd">{p}</span>)}</dt><dd>{label}</dd></div>)}</dl>
+            <dl>
+              {rows.map(([k, label]) => (
+                <div>
+                  <dt>
+                    {k.split(' ').map((p) => (
+                      <span class="kbd">{p}</span>
+                    ))}
+                  </dt>
+                  <dd>{label}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         ))}
       </div>
@@ -147,10 +342,18 @@ const SHORTCUTS: [string, [string, string][]][] = [
 <script>
   const THEMES = ['system', 'light', 'dark'];
   // The palette island hydrates on idle; remember an early request so the first Ctrl K is never lost.
-  function openPalette() { (window as any).lbPaletteWanted = true; window.dispatchEvent(new Event('lb:palette')); }
+  function openPalette() {
+    (window as any).lbPaletteWanted = true;
+    window.dispatchEvent(new Event('lb:palette'));
+  }
   if (!(window as any).lbPaletteKeys) {
     (window as any).lbPaletteKeys = true;
-    window.addEventListener('keydown', (e) => { if (e.key === 'k' && (e.metaKey || e.ctrlKey) && !(window as any).lbPaletteReady) { e.preventDefault(); openPalette(); } });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'k' && (e.metaKey || e.ctrlKey) && !(window as any).lbPaletteReady) {
+        e.preventDefault();
+        openPalette();
+      }
+    });
   }
   // One document-level handler for the whole session, so the button works after any page swap and never fires twice.
   if (!(window as any).lbFocusClick) {
@@ -160,26 +363,48 @@ const SHORTCUTS: [string, [string, string][]][] = [
       const d = document.documentElement;
       if (!('reader' in d.dataset)) return; // focus mode only exists on topic notes
       const on = d.dataset.focus !== 'on';
-      if (on) d.dataset.focus = 'on'; else delete d.dataset.focus;
+      if (on) d.dataset.focus = 'on';
+      else delete d.dataset.focus;
       document.querySelectorAll('[data-focus-toggle]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
-      try { localStorage.setItem('lb-focus', on ? 'on' : 'off'); } catch {}
+      try {
+        localStorage.setItem('lb-focus', on ? 'on' : 'off');
+      } catch {}
     });
   }
   function bind() {
-    document.querySelector('form[action="/api/auth/logout"]')?.addEventListener('submit', () => navigator.serviceWorker?.controller?.postMessage('clear'));
+    document
+      .querySelector('form[action="/api/auth/logout"]')
+      ?.addEventListener('submit', () => navigator.serviceWorker?.controller?.postMessage('clear'));
     document.querySelector('[data-rail-toggle]')?.addEventListener('click', () => {
-      const d = document.documentElement, next = d.dataset.rail === 'collapsed' ? 'open' : 'collapsed';
+      const d = document.documentElement,
+        next = d.dataset.rail === 'collapsed' ? 'open' : 'collapsed';
       d.dataset.rail = next;
-      try { localStorage.setItem('lb-rail', next); } catch {}
+      try {
+        localStorage.setItem('lb-rail', next);
+      } catch {}
     });
-    document.querySelectorAll<HTMLElement>('[data-open-palette]').forEach((b) => b.addEventListener('click', openPalette));
-    document.querySelector('#moresheet')?.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) (e.currentTarget as HTMLElement).hidePopover?.(); });
-    document.querySelector('[data-focus-toggle]')?.setAttribute('aria-pressed', String(document.documentElement.dataset.focus === 'on'));
+    document
+      .querySelectorAll<HTMLElement>('[data-open-palette]')
+      .forEach((b) => b.addEventListener('click', openPalette));
+    document.querySelector('#moresheet')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('a')) (e.currentTarget as HTMLElement).hidePopover?.();
+    });
+    document
+      .querySelector('[data-focus-toggle]')
+      ?.setAttribute('aria-pressed', String(document.documentElement.dataset.focus === 'on'));
     document.querySelector<HTMLElement>('[data-theme-toggle]')?.addEventListener('click', (ev) => {
-      const d = document.documentElement, cur = d.dataset.themePref || 'system';
+      const d = document.documentElement,
+        cur = d.dataset.themePref || 'system';
       const next = THEMES[(THEMES.indexOf(cur) + 1) % 3];
-      const commit = () => { try { localStorage.setItem('lb-theme', next); } catch {} (window as any).lbApplyPrefs?.(); };
-      const reduce = d.dataset.motion === 'reduced' || (d.dataset.motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const commit = () => {
+        try {
+          localStorage.setItem('lb-theme', next);
+        } catch {}
+        (window as any).lbApplyPrefs?.();
+      };
+      const reduce =
+        d.dataset.motion === 'reduced' ||
+        (d.dataset.motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
       const before = d.dataset.theme;
       if (!(document as any).startViewTransition || reduce) return commit();
       const { clientX: x, clientY: y } = ev as MouseEvent;
@@ -188,7 +413,10 @@ const SHORTCUTS: [string, [string, string][]][] = [
       const t = (document as any).startViewTransition(commit);
       t.ready.then(() => {
         if (d.dataset.theme === before) return;
-        d.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] }, { duration: 520, easing: 'cubic-bezier(0.16,1,0.3,1)', pseudoElement: '::view-transition-new(root)' });
+        d.animate(
+          { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+          { duration: 520, easing: 'cubic-bezier(0.16,1,0.3,1)', pseudoElement: '::view-transition-new(root)' },
+        );
       });
       t.finished.finally(() => d.classList.remove('theme-vt'));
     });
@@ -198,26 +426,62 @@ const SHORTCUTS: [string, [string, string][]][] = [
   // "?" opens the cheat sheet; "g" then a letter jumps to a section. Never while typing or with a dialog open.
   if (!(window as any).lbShortcutKeys) {
     (window as any).lbShortcutKeys = true;
-    const GO: Record<string, string> = { h: '/', s: '/study', f: '/facts', p: '/practice', a: '/analytics', l: '/library', c: '/class', t: '/tutor' };
-    const help = () => { const d = document.getElementById('kbdhelp') as HTMLDialogElement | null; if (d && !d.open) d.showModal(); };
-    const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (/^(input|textarea|select)$/i.test(el.tagName) || el.isContentEditable); };
-    const overlay = () => { try { return !!document.querySelector('dialog[open], :popover-open'); } catch { return !!document.querySelector('dialog[open]'); } };
+    const GO: Record<string, string> = {
+      h: '/',
+      s: '/study',
+      f: '/facts',
+      p: '/practice',
+      a: '/analytics',
+      l: '/library',
+      c: '/class',
+      t: '/tutor',
+    };
+    const help = () => {
+      const d = document.getElementById('kbdhelp') as HTMLDialogElement | null;
+      if (d && !d.open) d.showModal();
+    };
+    const typing = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el && (/^(input|textarea|select)$/i.test(el.tagName) || el.isContentEditable);
+    };
+    const overlay = () => {
+      try {
+        return !!document.querySelector('dialog[open], :popover-open');
+      } catch {
+        return !!document.querySelector('dialog[open]');
+      }
+    };
     let gAt = 0;
     window.addEventListener('lb:shortcuts', help);
     window.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || overlay()) return;
-      if (e.key === '?') { e.preventDefault(); help(); return; }
+      if (e.key === '?') {
+        e.preventDefault();
+        help();
+        return;
+      }
       const k = e.key.toLowerCase();
       if (gAt && Date.now() - gAt < 1200 && GO[k]) {
-        gAt = 0; e.preventDefault();
-        import('astro:transitions/client').then((m) => m.navigate(GO[k])).catch(() => { location.href = GO[k]; });
+        gAt = 0;
+        e.preventDefault();
+        import('astro:transitions/client')
+          .then((m) => m.navigate(GO[k]))
+          .catch(() => {
+            location.href = GO[k];
+          });
         return;
       }
       gAt = k === 'g' && !e.shiftKey ? Date.now() : 0;
     });
     // Hide the phone tab bar while the on-screen keyboard is up, so it never covers the box being typed in.
-    document.addEventListener('focusin', (e) => { if (typing(e.target)) document.documentElement.dataset.typing = ''; });
-    document.addEventListener('focusout', () => { setTimeout(() => { if (!typing(document.activeElement)) delete document.documentElement.dataset.typing; }, 60); });
+    document.addEventListener('focusin', (e) => {
+      if (typing(e.target)) document.documentElement.dataset.typing = '';
+    });
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (!typing(document.activeElement)) delete document.documentElement.dataset.typing;
+      }, 60);
+    });
   }
   // Browser errors go to the admin Health tab (rate limited server-side; at most 5 per page load here).
   if (!(window as any).lbErrBeacon) {
@@ -225,87 +489,481 @@ const SHORTCUTS: [string, [string, string][]][] = [
     let sent = 0;
     const report = (message: string, stack?: string) => {
       if (!message || sent++ >= 5 || /ResizeObserver loop|Script error\.?$/.test(message)) return;
-      const body = JSON.stringify({ message: message.slice(0, 300), stack: stack?.slice(0, 600), url: location.pathname });
-      try { navigator.sendBeacon?.('/api/client-error', new Blob([body], { type: 'application/json' })) || fetch('/api/client-error', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }); } catch {}
+      const body = JSON.stringify({
+        message: message.slice(0, 300),
+        stack: stack?.slice(0, 600),
+        url: location.pathname,
+      });
+      try {
+        navigator.sendBeacon?.('/api/client-error', new Blob([body], { type: 'application/json' })) ||
+          fetch('/api/client-error', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+            keepalive: true,
+          });
+      } catch {}
     };
     addEventListener('error', (e) => report(e.message, e.error?.stack));
-    addEventListener('unhandledrejection', (e) => { const r = e.reason; report(r instanceof Error ? r.message : String(r), r?.stack); });
+    addEventListener('unhandledrejection', (e) => {
+      const r = e.reason;
+      report(r instanceof Error ? r.message : String(r), r?.stack);
+    });
   }
 </script>
 
 <style is:global>
-  .shell { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100dvh; }
-  .rail { position: sticky; top: 0; height: 100dvh; width: 15.5rem; display: flex; flex-direction: column; padding: 1.1rem 0.75rem; border-right: 1px solid var(--line); background: color-mix(in oklab, var(--panel) 55%, var(--bg)); transition: width var(--d3) var(--ease); overflow: hidden; z-index: 20; }
-  .brand { display: flex; align-items: center; gap: 0.7rem; padding: 0.25rem 0.5rem; }
-  .navlink { position: relative; display: flex; align-items: center; gap: 0.8rem; height: 2.5rem; padding: 0 0.75rem; border-radius: 10px; color: var(--muted); font-size: 0.875rem; font-weight: 450; transition: color var(--d1), background-color var(--d1); white-space: nowrap; }
-  .navlink:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 5%, transparent); }
-  .navlink.on { color: var(--ink); }
-  .navlink > svg { flex: none; position: relative; z-index: 1; }
-  .navlink.on > svg { color: var(--accent); }
-  .navlink .rail-text { position: relative; z-index: 1; }
-  .nav-ind { position: absolute; inset: 0; border-radius: 10px; background: var(--glow); border: 1px solid color-mix(in oklab, var(--accent) 30%, transparent); }
-  ::view-transition-group(nav-ind), ::view-transition-group(tab-ind) { animation-duration: var(--d3); animation-timing-function: var(--ease); }
-  [data-rail="collapsed"] .rail { width: 4.5rem; }
-  [data-rail="collapsed"] .rail .rail-text { opacity: 0; pointer-events: none; }
-  .rail-text { transition: opacity var(--d2); }
-  [data-rail="collapsed"] .rail-toggle svg { transform: scaleX(-1); }
-  .col { min-width: 0; display: flex; flex-direction: column; }
-  .topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 0.6rem; height: 3.75rem; padding: 0 1.25rem; border-bottom: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 82%, transparent); backdrop-filter: blur(14px) saturate(1.2); }
-  .search { display: inline-flex; align-items: center; gap: 0.6rem; height: 2.25rem; padding: 0 0.6rem 0 0.75rem; min-width: 18rem; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); color: var(--faint); font-size: 0.8125rem; transition: border-color var(--d1), color var(--d1); }
-  .search:hover { border-color: var(--line-strong); color: var(--muted); }
-  .search .kbd { margin-left: auto; }
-  .avatar { width: 2.1rem; height: 2.1rem; border-radius: 99px; display: grid; place-items: center; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; background: var(--glow); color: color-mix(in oklab, var(--accent) 65%, var(--ink)); border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); }
-  .menu { position: fixed; inset: auto; top: 3.4rem; right: 1rem; margin: 0; min-width: 15rem; padding: 0.35rem; color: var(--ink); background: var(--raised); }
-  .menu:popover-open { animation: rise var(--d2) var(--ease); }
-  .menuitem { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 8px; font-size: 0.875rem; color: var(--muted); }
-  .menuitem:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); }
-  .rail-group { display: block; margin: 0.9rem 0 0.2rem; padding: 0 0.75rem; font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; transition: opacity var(--d2); }
-  [data-rail="collapsed"] .rail-group { opacity: 0; height: 0.4rem; margin: 0.4rem 0; }
-  .fi-on { display: none; } [data-focus="on"] .fi-on { display: inline; } [data-focus="on"] .fi-off { display: none; }
-  .sheet { position: fixed; inset: auto 0.6rem calc(4.6rem + env(safe-area-inset-bottom)) 0.6rem; margin: 0; padding: 0.6rem; color: var(--ink); background: var(--raised); }
-  .sheet:popover-open { animation: rise var(--d2) var(--ease); }
-  .sheet::backdrop { background: rgb(0 0 0 / 0.35); }
-  .sheet-item { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.85rem 0.25rem; border-radius: 12px; font-size: 0.75rem; color: var(--muted); }
-  .sheet-item:hover, .sheet-item.on { background: var(--glow); color: var(--ink); }
-  [data-theme-pref="system"] .ti-light, [data-theme-pref="system"] .ti-dark, [data-theme-pref="light"] .ti-sys, [data-theme-pref="light"] .ti-dark, [data-theme-pref="dark"] .ti-sys, [data-theme-pref="dark"] .ti-light { display: none; }
-  .content { width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
-  .content.wide { max-width: 96rem; }
-  .mobile-brand { display: none; }
-  .tabs { display: none; }
-  .nav-badge { position: relative; z-index: 1; margin-left: auto; min-width: 1.35rem; padding: 0 0.4rem; border-radius: 99px; font-size: 0.6875rem; font-weight: 600; line-height: 1.25rem; text-align: center; background: color-mix(in oklab, var(--accent) 22%, transparent); color: color-mix(in oklab, var(--accent) 70%, var(--ink)); transition: opacity var(--d2); }
-  [data-rail="collapsed"] .nav-badge { position: absolute; top: 0.15rem; left: 1.9rem; min-width: 0.55rem; height: 0.55rem; padding: 0; font-size: 0; background: var(--accent); }
-  .kbdhelp { width: min(40rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--raised); color: var(--ink); box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.7); }
-  .kbdhelp[open] { animation: rise var(--d3) var(--ease); }
-  .kbdhelp::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(3px); }
-  .kh-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.1rem 0.4rem 1.25rem; }
-  .kh-head h2 { display: flex; align-items: center; gap: 0.55rem; }
-  .kh-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem 1.5rem; padding: 0.5rem 1.25rem 0.75rem; }
-  .kh-body h3 { margin-bottom: 0.4rem; font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
-  .kh-body dl > div { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); font-size: 0.8125rem; }
-  .kh-body dt { display: flex; gap: 0.25rem; flex: none; }
-  .kh-body dd { color: var(--muted); text-align: right; }
-  .kh-foot { padding: 0.75rem 1.25rem 1rem; border-top: 1px solid var(--line); font-size: 0.75rem; color: var(--faint); }
-  html.theme-vt::view-transition-old(root) { animation: none; }
-  html.theme-vt::view-transition-new(root) { animation: none; }
+  .shell {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    width: 15.5rem;
+    display: flex;
+    flex-direction: column;
+    padding: 1.1rem 0.75rem;
+    border-right: 1px solid var(--line);
+    background: color-mix(in oklab, var(--panel) 55%, var(--bg));
+    transition: width var(--d3) var(--ease);
+    overflow: hidden;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .navlink {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    height: 2.5rem;
+    padding: 0 0.75rem;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 450;
+    transition:
+      color var(--d1),
+      background-color var(--d1);
+    white-space: nowrap;
+  }
+  .navlink:hover {
+    color: var(--ink);
+    background: color-mix(in oklab, var(--ink) 5%, transparent);
+  }
+  .navlink.on {
+    color: var(--ink);
+  }
+  .navlink > svg {
+    flex: none;
+    position: relative;
+    z-index: 1;
+  }
+  .navlink.on > svg {
+    color: var(--accent);
+  }
+  .navlink .rail-text {
+    position: relative;
+    z-index: 1;
+  }
+  .nav-ind {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: var(--glow);
+    border: 1px solid color-mix(in oklab, var(--accent) 30%, transparent);
+  }
+  ::view-transition-group(nav-ind),
+  ::view-transition-group(tab-ind) {
+    animation-duration: var(--d3);
+    animation-timing-function: var(--ease);
+  }
+  [data-rail='collapsed'] .rail {
+    width: 4.5rem;
+  }
+  [data-rail='collapsed'] .rail .rail-text {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .rail-text {
+    transition: opacity var(--d2);
+  }
+  [data-rail='collapsed'] .rail-toggle svg {
+    transform: scaleX(-1);
+  }
+  .col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: 3.75rem;
+    padding: 0 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in oklab, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2);
+  }
+  .search {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: 2.25rem;
+    padding: 0 0.6rem 0 0.75rem;
+    min-width: 18rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sunk);
+    color: var(--faint);
+    font-size: 0.8125rem;
+    transition:
+      border-color var(--d1),
+      color var(--d1);
+  }
+  .search:hover {
+    border-color: var(--line-strong);
+    color: var(--muted);
+  }
+  .search .kbd {
+    margin-left: auto;
+  }
+  .avatar {
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 99px;
+    display: grid;
+    place-items: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    background: var(--glow);
+    color: color-mix(in oklab, var(--accent) 65%, var(--ink));
+    border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent);
+  }
+  .menu {
+    position: fixed;
+    inset: auto;
+    top: 3.4rem;
+    right: 1rem;
+    margin: 0;
+    min-width: 15rem;
+    padding: 0.35rem;
+    color: var(--ink);
+    background: var(--raised);
+  }
+  .menu:popover-open {
+    animation: rise var(--d2) var(--ease);
+  }
+  .menuitem {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .menuitem:hover {
+    background: color-mix(in oklab, var(--ink) 6%, transparent);
+    color: var(--ink);
+  }
+  .rail-group {
+    display: block;
+    margin: 0.9rem 0 0.2rem;
+    padding: 0 0.75rem;
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    white-space: nowrap;
+    transition: opacity var(--d2);
+  }
+  [data-rail='collapsed'] .rail-group {
+    opacity: 0;
+    height: 0.4rem;
+    margin: 0.4rem 0;
+  }
+  .fi-on {
+    display: none;
+  }
+  [data-focus='on'] .fi-on {
+    display: inline;
+  }
+  [data-focus='on'] .fi-off {
+    display: none;
+  }
+  .sheet {
+    position: fixed;
+    inset: auto 0.6rem calc(4.6rem + env(safe-area-inset-bottom)) 0.6rem;
+    margin: 0;
+    padding: 0.6rem;
+    color: var(--ink);
+    background: var(--raised);
+  }
+  .sheet:popover-open {
+    animation: rise var(--d2) var(--ease);
+  }
+  .sheet::backdrop {
+    background: rgb(0 0 0 / 0.35);
+  }
+  .sheet-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.85rem 0.25rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .sheet-item:hover,
+  .sheet-item.on {
+    background: var(--glow);
+    color: var(--ink);
+  }
+  [data-theme-pref='system'] .ti-light,
+  [data-theme-pref='system'] .ti-dark,
+  [data-theme-pref='light'] .ti-sys,
+  [data-theme-pref='light'] .ti-dark,
+  [data-theme-pref='dark'] .ti-sys,
+  [data-theme-pref='dark'] .ti-light {
+    display: none;
+  }
+  .content {
+    width: 100%;
+    max-width: 76rem;
+    margin: 0 auto;
+    padding: 1.75rem 1.5rem 4rem;
+  }
+  .content.wide {
+    max-width: 96rem;
+  }
+  .mobile-brand {
+    display: none;
+  }
+  .tabs {
+    display: none;
+  }
+  .nav-badge {
+    position: relative;
+    z-index: 1;
+    margin-left: auto;
+    min-width: 1.35rem;
+    padding: 0 0.4rem;
+    border-radius: 99px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+    background: color-mix(in oklab, var(--accent) 22%, transparent);
+    color: color-mix(in oklab, var(--accent) 70%, var(--ink));
+    transition: opacity var(--d2);
+  }
+  [data-rail='collapsed'] .nav-badge {
+    position: absolute;
+    top: 0.15rem;
+    left: 1.9rem;
+    min-width: 0.55rem;
+    height: 0.55rem;
+    padding: 0;
+    font-size: 0;
+    background: var(--accent);
+  }
+  .kbdhelp {
+    width: min(40rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.7);
+  }
+  .kbdhelp[open] {
+    animation: rise var(--d3) var(--ease);
+  }
+  .kbdhelp::backdrop {
+    background: rgb(0 0 0 / 0.5);
+    backdrop-filter: blur(3px);
+  }
+  .kh-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.1rem 0.4rem 1.25rem;
+  }
+  .kh-head h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+  .kh-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 1rem 1.5rem;
+    padding: 0.5rem 1.25rem 0.75rem;
+  }
+  .kh-body h3 {
+    margin-bottom: 0.4rem;
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .kh-body dl > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.8125rem;
+  }
+  .kh-body dt {
+    display: flex;
+    gap: 0.25rem;
+    flex: none;
+  }
+  .kh-body dd {
+    color: var(--muted);
+    text-align: right;
+  }
+  .kh-foot {
+    padding: 0.75rem 1.25rem 1rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.75rem;
+    color: var(--faint);
+  }
+  html.theme-vt::view-transition-old(root) {
+    animation: none;
+  }
+  html.theme-vt::view-transition-new(root) {
+    animation: none;
+  }
 
-  @media (max-width: 1100px) { .rail { width: 4.5rem; } .rail .rail-text { opacity: 0; pointer-events: none; } .rail-toggle { display: none; } .search { min-width: 0; } }
+  @media (max-width: 1100px) {
+    .rail {
+      width: 4.5rem;
+    }
+    .rail .rail-text {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .rail-toggle {
+      display: none;
+    }
+    .search {
+      min-width: 0;
+    }
+  }
   @media (max-width: 767px) {
-    .shell { grid-template-columns: minmax(0, 1fr); }
-    .rail { display: none; }
-    .mobile-brand { display: block; }
-    .topbar { padding: 0 0.9rem; height: 3.4rem; }
-    .search { min-width: 0; width: 2.25rem; padding: 0; justify-content: center; }
-    .search-text { display: none; }
-    .content { padding: 1.1rem 1rem calc(5.5rem + env(safe-area-inset-bottom)); }
-    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; padding: 0.35rem 0.4rem calc(0.35rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: color-mix(in oklab, var(--panel) 88%, transparent); backdrop-filter: blur(16px) saturate(1.3); }
-    .tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; min-height: 3rem; padding: 0.4rem 0; font-size: 0.6875rem; color: var(--muted); border-radius: 12px; -webkit-tap-highlight-color: transparent; }
-    .tab > * { position: relative; z-index: 1; }
-    .tab-ic { display: grid; place-items: center; }
-    .tab-badge { position: absolute; top: -0.35rem; left: calc(100% - 0.45rem); min-width: 1.05rem; padding: 0 0.28rem; border-radius: 99px; font-size: 0.5625rem; font-weight: 700; line-height: 1rem; text-align: center; background: var(--accent); color: var(--bg); box-shadow: 0 0 0 2px var(--panel); }
-    [data-typing] .tabs { transform: translateY(110%); pointer-events: none; }
-    .tabs { transition: transform var(--d2) var(--ease); }
-    [data-typing] .content { padding-bottom: 1.5rem; }
-    .tab.on { color: color-mix(in oklab, var(--accent) 72%, var(--ink)); }
-    .tab-ind { position: absolute !important; inset: 0.1rem 0.5rem; z-index: 0 !important; border-radius: 12px; background: var(--glow); }
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .rail {
+      display: none;
+    }
+    .mobile-brand {
+      display: block;
+    }
+    .topbar {
+      padding: 0 0.9rem;
+      height: 3.4rem;
+    }
+    .search {
+      min-width: 0;
+      width: 2.25rem;
+      padding: 0;
+      justify-content: center;
+    }
+    .search-text {
+      display: none;
+    }
+    .content {
+      padding: 1.1rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      padding: 0.35rem 0.4rem calc(0.35rem + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line);
+      background: color-mix(in oklab, var(--panel) 88%, transparent);
+      backdrop-filter: blur(16px) saturate(1.3);
+    }
+    .tab {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.15rem;
+      min-height: 3rem;
+      padding: 0.4rem 0;
+      font-size: 0.6875rem;
+      color: var(--muted);
+      border-radius: 12px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab > * {
+      position: relative;
+      z-index: 1;
+    }
+    .tab-ic {
+      display: grid;
+      place-items: center;
+    }
+    .tab-badge {
+      position: absolute;
+      top: -0.35rem;
+      left: calc(100% - 0.45rem);
+      min-width: 1.05rem;
+      padding: 0 0.28rem;
+      border-radius: 99px;
+      font-size: 0.5625rem;
+      font-weight: 700;
+      line-height: 1rem;
+      text-align: center;
+      background: var(--accent);
+      color: var(--bg);
+      box-shadow: 0 0 0 2px var(--panel);
+    }
+    [data-typing] .tabs {
+      transform: translateY(110%);
+      pointer-events: none;
+    }
+    .tabs {
+      transition: transform var(--d2) var(--ease);
+    }
+    [data-typing] .content {
+      padding-bottom: 1.5rem;
+    }
+    .tab.on {
+      color: color-mix(in oklab, var(--accent) 72%, var(--ink));
+    }
+    .tab-ind {
+      position: absolute !important;
+      inset: 0.1rem 0.5rem;
+      z-index: 0 !important;
+      border-radius: 12px;
+      background: var(--glow);
+    }
   }
 </style>

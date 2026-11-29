@@ -22,7 +22,9 @@ describe('exported content', () => {
   });
 
   it('links topic bullets only to known facts, with the fact status', () => {
-    for (const t of topics) for (const s of t.sections) for (const b of s.bullets) for (const id of b.ids) expect(factById.has(id), `${t.slug} ${id}`).toBe(true);
+    for (const t of topics)
+      for (const s of t.sections)
+        for (const b of s.bullets) for (const id of b.ids) expect(factById.has(id), `${t.slug} ${id}`).toBe(true);
   });
 
   it('ships every atlas image', () => {

@@ -4,29 +4,60 @@ import AxeBuilder from '@axe-core/playwright';
 // Class layer: threads, reports, polls, notifications and the class hub.
 // Runs once per project against one database, so each test makes its own data and tolerates what an earlier run left.
 const hydrated = (page: Page, name: string) =>
-  page.waitForFunction((n) => [...document.querySelectorAll('astro-island')].some((i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr')), name);
+  page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll('astro-island')].some(
+        (i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr'),
+      ),
+    name,
+  );
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-const factIds = async (page: Page) => ((await (await page.request.get('/api/data/facts')).json()) as { id: string; status: string }[]).filter((f) => f.status !== 'disputed').map((f) => f.id);
+const factIds = async (page: Page) =>
+  ((await (await page.request.get('/api/data/facts')).json()) as { id: string; status: string }[])
+    .filter((f) => f.status !== 'disputed')
+    .map((f) => f.id);
 const stamp = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 const serious = async (page: Page, include?: string) => {
   const b = new AxeBuilder({ page }).disableRules(['region']);
   const r = await (include ? b.include(include) : b).analyze();
-  return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
+  return r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map(
+      (v) =>
+        `${v.id}: ${v.nodes
+          .slice(0, 3)
+          .map((n) => n.target.join(' '))
+          .join(', ')}`,
+    );
 };
 
 // A second account (made through the admin API) that signs in over the API, so the e2e admin has someone to talk to.
 async function classmate(page: Page, playwright: PlaywrightWorkerArgs['playwright'], baseURL: string) {
-  const tag = stamp(), username = `mate-${tag}`, name = `Mate ${tag.slice(-5).toUpperCase()}`, Origin = baseURL;
-  const temp = ((await (await page.request.post('/api/admin/users', { data: { username, displayName: name, role: 'member' } })).json()) as { password?: string }).password;
+  const tag = stamp(),
+    username = `mate-${tag}`,
+    name = `Mate ${tag.slice(-5).toUpperCase()}`,
+    Origin = baseURL;
+  const temp = (
+    (await (
+      await page.request.post('/api/admin/users', { data: { username, displayName: name, role: 'member' } })
+    ).json()) as { password?: string }
+  ).password;
   expect(temp, 'the admin API returns the temporary password').toBeTruthy();
   const ctx: APIRequestContext = await playwright.request.newContext({ baseURL });
   await ctx.post('/api/auth/login', { form: { username, password: temp! }, headers: { Origin } });
-  await ctx.post('/api/auth/password', { form: { current: temp!, next: 'mate-chosen-pass-7', confirm: 'mate-chosen-pass-7' }, headers: { Origin } });
+  await ctx.post('/api/auth/password', {
+    form: { current: temp!, next: 'mate-chosen-pass-7', confirm: 'mate-chosen-pass-7' },
+    headers: { Origin },
+  });
   return { ctx, name };
 }
 
-test('discuss a fact: post, edit, get a reply and an upvote, follow the notification, delete', async ({ page, playwright, baseURL }, info) => {
+test('discuss a fact: post, edit, get a reply and an upvote, follow the notification, delete', async ({
+  page,
+  playwright,
+  baseURL,
+}, info) => {
   const fact = (await factIds(page))[info.project.name === 'mobile' ? 31 : 30];
   const mate = await classmate(page, playwright, baseURL!);
   const text = `Is the lateral sign reliable? ${stamp()} <img src=x onerror=alert(1)>`;
@@ -49,10 +80,16 @@ test('discuss a fact: post, edit, get a reply and an upvote, follow the notifica
   await expect(mine.getByRole('button', { name: /^Upvote/ })).toHaveCount(0); // never on your own comment
 
   // The classmate replies and upvotes; the e2e user is told about the reply.
-  const reply = await (await mate.ctx.post('/api/comments', { data: { type: 'fact', id: fact, body: 'Yes, on the lateral view.', parentId: id } })).json();
+  const reply = await (
+    await mate.ctx.post('/api/comments', {
+      data: { type: 'fact', id: fact, body: 'Yes, on the lateral view.', parentId: id },
+    })
+  ).json();
   expect(reply.comment.parentId).toBe(id);
   expect((await mate.ctx.post('/api/votes', { data: { type: 'comment', id, on: true } })).ok()).toBe(true);
-  expect((await mate.ctx.post('/api/votes', { data: { type: 'comment', id: reply.comment.id, on: true } })).status()).toBe(403);
+  expect(
+    (await mate.ctx.post('/api/votes', { data: { type: 'comment', id: reply.comment.id, on: true } })).status(),
+  ).toBe(403);
 
   await page.goto('/class');
   await hydrated(page, 'NotificationBell');
@@ -60,7 +97,10 @@ test('discuss a fact: post, edit, get a reply and an upvote, follow the notifica
   await expect(bell).toBeVisible();
   await bell.click();
   const pop = page.getByRole('dialog', { name: 'Notifications' });
-  await pop.getByRole('link', { name: new RegExp(`${mate.name} replied to your comment`) }).first().click();
+  await pop
+    .getByRole('link', { name: new RegExp(`${mate.name} replied to your comment`) })
+    .first()
+    .click();
   await expect(page).toHaveURL(new RegExp(`/facts/${fact}#discussion$`));
   await hydrated(page, 'Thread');
   const again = page.locator(`#c-${id}`);
@@ -78,7 +118,10 @@ test('discuss a fact: post, edit, get a reply and an upvote, follow the notifica
   await hydrated(page, 'Thread');
   await expect(page.locator(`#c-${id}`).getByText('[deleted]')).toBeVisible();
   await expect(page.locator(`#c-${reply.comment.id}`)).toBeVisible();
-  await expect(page.locator(`#c-${reply.comment.id}`).getByRole('button', { name: /^Upvote/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#c-${reply.comment.id}`).getByRole('button', { name: /^Upvote/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await noHorizontalScroll(page);
   await mate.ctx.dispose();
 });
@@ -114,14 +157,22 @@ test('report a selection from the highlighter toolbar, with the quote', async ({
     const el = document.querySelector('#main .point p')!;
     const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
     const r = document.createRange();
-    r.setStart(t, 0); r.setEnd(t, Math.min(24, t.data.length));
-    getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
+    r.setStart(t, 0);
+    r.setEnd(t, Math.min(24, t.data.length));
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
   });
-  await page.getByRole('toolbar', { name: 'Selection tools' }).getByRole('button', { name: 'Report a problem' }).click();
+  await page
+    .getByRole('toolbar', { name: 'Selection tools' })
+    .getByRole('button', { name: 'Report a problem' })
+    .click();
   const dlg = page.getByRole('dialog', { name: 'Report a problem' });
   await expect(dlg.getByLabel('Selected text')).not.toBeEmpty();
   await dlg.getByLabel(info.project.name === 'mobile' ? /^Duplicate/ : /^Unclear/).check();
-  const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/reports')), dlg.getByRole('button', { name: 'Send report' }).click()]);
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/reports')),
+    dlg.getByRole('button', { name: 'Send report' }).click(),
+  ]);
   expect([201, 409]).toContain(res.status());
   const body = res.request().postDataJSON();
   expect(body).toMatchObject({ type: 'fact', path: '/study/physics/bremsstrahlung' });
@@ -156,7 +207,12 @@ test('the class hub shows the board, switches period and fits the screen', async
   await expect(page.getByRole('heading', { level: 1, name: 'Class' })).toBeVisible();
   const board = page.locator('#board');
   await expect(board.getByRole('heading', { name: 'Leaderboard' })).toBeVisible();
-  await expect(board.locator('[data-pane="week"]').getByText(/E2E Tester/).first()).toBeVisible();
+  await expect(
+    board
+      .locator('[data-pane="week"]')
+      .getByText(/E2E Tester/)
+      .first(),
+  ).toBeVisible();
   await board.getByRole('radio', { name: 'All time' }).click();
   await expect(board.getByRole('radio', { name: 'All time' })).toHaveAttribute('aria-checked', 'true');
   await expect(board.locator('[data-pane="all"]')).toBeVisible();
@@ -171,8 +227,12 @@ test('the class hub shows the board, switches period and fits the screen', async
 test('notifications page filters unread and marks all read', async ({ page, playwright, baseURL }, info) => {
   const fact = (await factIds(page))[info.project.name === 'mobile' ? 51 : 50];
   const mate = await classmate(page, playwright, baseURL!);
-  const { comment } = await (await page.request.post('/api/comments', { data: { type: 'fact', id: fact, body: `Notify me ${stamp()}` } })).json();
-  await mate.ctx.post('/api/comments', { data: { type: 'fact', id: fact, body: 'A reply for the list', parentId: comment.id } });
+  const { comment } = await (
+    await page.request.post('/api/comments', { data: { type: 'fact', id: fact, body: `Notify me ${stamp()}` } })
+  ).json();
+  await mate.ctx.post('/api/comments', {
+    data: { type: 'fact', id: fact, body: 'A reply for the list', parentId: comment.id },
+  });
   await page.goto('/notifications?filter=unread');
   await expect(page.getByRole('link', { name: `${mate.name} replied to your comment` })).toBeVisible();
   await noHorizontalScroll(page);
@@ -216,7 +276,9 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 
-  test(`no serious accessibility issues in the open thread, poll, report dialog and bell (${scheme})`, async ({ page }) => {
+  test(`no serious accessibility issues in the open thread, poll, report dialog and bell (${scheme})`, async ({
+    page,
+  }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/review#mcqs');
     const card = page.locator('#mcqs article').first();

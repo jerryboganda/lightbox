@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('astro:transitions/client', () => ({ navigate: () => {} }));
 vi.mock('motion/react', async () => {
   const React = await import('react');
-  return { AnimatePresence: ({ children }: any) => React.createElement(React.Fragment, null, children), motion: new Proxy({}, { get: () => (p: any) => React.createElement('div', null, p.children) }) };
+  return {
+    AnimatePresence: ({ children }: any) => React.createElement(React.Fragment, null, children),
+    motion: new Proxy({}, { get: () => (p: any) => React.createElement('div', null, p.children) }),
+  };
 });
 vi.mock('../../src/styles/personal.css', () => ({}));
 

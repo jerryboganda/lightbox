@@ -59,13 +59,31 @@ test('theme toggle switches light and dark', async ({ page }) => {
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).not.toBe(before);
 });
 
-for (const scheme of ['light', 'dark'] as const) for (const path of ['/', '/study', '/study/physics/bremsstrahlung', '/facts', '/practice/mcq', '/review', '/atlas', '/account']) {
-  test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.goto(path);
-    await page.waitForTimeout(900);
-    const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
-    const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-    expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
-  });
-}
+for (const scheme of ['light', 'dark'] as const)
+  for (const path of [
+    '/',
+    '/study',
+    '/study/physics/bremsstrahlung',
+    '/facts',
+    '/practice/mcq',
+    '/review',
+    '/atlas',
+    '/account',
+  ]) {
+    test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(path);
+      await page.waitForTimeout(900);
+      const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
+      const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(
+        bad.map(
+          (v) =>
+            `${v.id}: ${v.nodes
+              .slice(0, 3)
+              .map((n) => n.target.join(' '))
+              .join(', ')}`,
+        ),
+      ).toEqual([]);
+    });
+  }

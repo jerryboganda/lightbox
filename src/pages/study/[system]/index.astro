@@ -8,27 +8,48 @@ import { scopeInfo } from '../../../server/exports';
 const { system } = Astro.params;
 const meta = SYSTEMS[system!];
 if (!meta) return Astro.redirect('/study');
-const list = topics.filter((t) => t.system === system).map((t) => {
-  const ids = [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))];
-  const labels = ids.map((id) => factById.get(id)?.label).filter(Boolean) as string[];
-  return { t, n: ids.length, labels, open: labels.filter((l) => l === 'unchecked' || l === 'disputed').length };
-}).sort((a, b) => a.t.title.localeCompare(b.t.title));
+const list = topics
+  .filter((t) => t.system === system)
+  .map((t) => {
+    const ids = [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))];
+    const labels = ids.map((id) => factById.get(id)?.label).filter(Boolean) as string[];
+    return { t, n: ids.length, labels, open: labels.filter((l) => l === 'unchecked' || l === 'disputed').length };
+  })
+  .sort((a, b) => a.t.title.localeCompare(b.t.title));
 const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
 ---
+
 <App title={meta.label} crumbs={[{ label: 'Study', href: '/study' }]}>
   <header class="reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between" style="--i:0">
     <div class="flex items-start gap-4">
-      <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent/10 text-accent"><Icon name={meta.icon} size={24} /></span>
+      <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent/10 text-accent">
+        <Icon name={meta.icon} size={24} />
+      </span>
       <div>
         <h1 class="text-2xl font-medium">{meta.label}</h1>
-        <p class="mt-1 text-muted">{meta.blurb}. <span class="num">{list.length}</span> topics, <span class="num">{list.reduce((a, x) => a + x.n, 0)}</span> linked facts.</p>
+        <p class="mt-1 text-muted">
+          {meta.blurb}. <span class="num">{list.length}</span> topics,{' '}
+          <span class="num">{list.reduce((a, x) => a + x.n, 0)}</span> linked facts.
+        </p>
       </div>
     </div>
     <div class="flex shrink-0 flex-wrap gap-2 max-sm:pl-16">
       {deck && <ExportMenu client:idle scopes={[deck]} trigger="Anki deck" />}
-      <a href={`/study/${system}/print`} class="btn btn-sm"><Icon name="Printer" size={15} />Print all</a>
-      <button type="button" class="btn btn-sm" hidden data-pack={system} data-label={meta.label} data-pages={JSON.stringify(list.map(({ t }) => `/study/${system}/${t.slug}`))} title="Save every topic here so it opens with no internet">
-        <Icon name="CloudDownload" size={15} /><span data-pack-text>Save offline</span>
+      <a href={`/study/${system}/print`} class="btn btn-sm">
+        <Icon name="Printer" size={15} />
+        Print all
+      </a>
+      <button
+        type="button"
+        class="btn btn-sm"
+        hidden
+        data-pack={system}
+        data-label={meta.label}
+        data-pages={JSON.stringify(list.map(({ t }) => `/study/${system}/${t.slug}`))}
+        title="Save every topic here so it opens with no internet"
+      >
+        <Icon name="CloudDownload" size={15} />
+        <span data-pack-text>Save offline</span>
       </button>
     </div>
   </header>
@@ -39,12 +60,22 @@ const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
         <a href={`/study/${system}/${t.slug}`} class="panel lift press group flex h-full flex-col gap-2 p-4">
           <div class="flex items-start justify-between gap-3">
             <h2 class="font-medium leading-snug group-hover:text-accent transition-colors">{t.title}</h2>
-            <Icon name="ArrowUpRight" size={16} class="mt-1 shrink-0 text-faint transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            <Icon
+              name="ArrowUpRight"
+              size={16}
+              class="mt-1 shrink-0 text-faint transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            />
           </div>
           <p class="line-clamp-2 text-sm text-muted">{t.oneLiner}</p>
           <div class="mt-auto flex items-center gap-2 pt-1">
-            <span class="flex gap-1" aria-hidden="true">{labels.slice(0, 18).map((l) => <span class={`h-1.5 w-1.5 rounded-full s-${l}`} style="background: var(--c)"></span>)}</span>
-            <span class="num ml-auto text-xs text-faint">{n} facts{open > 0 && <span class="text-signal"> · {open} open</span>}</span>
+            <span class="flex gap-1" aria-hidden="true">
+              {labels.slice(0, 18).map((l) => (
+                <span class={`h-1.5 w-1.5 rounded-full s-${l}`} style="background: var(--c)"></span>
+              ))}
+            </span>
+            <span class="num ml-auto text-xs text-faint">
+              {n} facts{open > 0 && <span class="text-signal"> · {open} open</span>}
+            </span>
           </div>
         </a>
       </li>
@@ -57,23 +88,37 @@ const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
   async function init() {
     const b = document.querySelector<HTMLButtonElement>('[data-pack]');
     if (!b || !supported()) return;
-    const text = b.querySelector('[data-pack-text]')!, status = document.querySelector('[data-pack-status]');
-    const sys = b.dataset.pack!, label = b.dataset.label!, pages = JSON.parse(b.dataset.pages || '[]') as string[];
-    const idle = async () => { text.textContent = (await hasPack(sys)) ? 'Saved offline · update' : 'Save offline'; };
+    const text = b.querySelector('[data-pack-text]')!,
+      status = document.querySelector('[data-pack-status]');
+    const sys = b.dataset.pack!,
+      label = b.dataset.label!,
+      pages = JSON.parse(b.dataset.pages || '[]') as string[];
+    const idle = async () => {
+      text.textContent = (await hasPack(sys)) ? 'Saved offline · update' : 'Save offline';
+    };
     b.hidden = false;
     await idle();
     b.onclick = async () => {
-      if (!navigator.onLine) { text.textContent = 'Connect to save'; setTimeout(idle, 2500); return; }
+      if (!navigator.onLine) {
+        text.textContent = 'Connect to save';
+        setTimeout(idle, 2500);
+        return;
+      }
       b.disabled = true;
       try {
-        const pack = await savePack(sys, label, pages, (d, t) => { text.textContent = `Saving ${Math.min(99, Math.round((d / t) * 100))}%`; });
+        const pack = await savePack(sys, label, pages, (d, t) => {
+          text.textContent = `Saving ${Math.min(99, Math.round((d / t) * 100))}%`;
+        });
         text.textContent = 'Saved offline';
-        if (status) status.textContent = `${label} saved for offline use, ${size(pack.bytes)}. Manage packs in Account.`;
+        if (status)
+          status.textContent = `${label} saved for offline use, ${size(pack.bytes)}. Manage packs in Account.`;
         setTimeout(idle, 2500);
       } catch {
         text.textContent = 'Could not save, try again';
         setTimeout(idle, 3000);
-      } finally { b.disabled = false; }
+      } finally {
+        b.disabled = false;
+      }
     };
   }
   init();

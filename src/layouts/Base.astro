@@ -1,9 +1,13 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
-interface Props { title: string; description?: string }
+interface Props {
+  title: string;
+  description?: string;
+}
 const { title, description = 'Lightbox: verified FCPS-II radiology study notes, practice and review.' } = Astro.props;
 ---
+
 <!doctype html>
 <html lang="en" data-theme="dark">
   <head>
@@ -19,20 +23,31 @@ const { title, description = 'Lightbox: verified FCPS-II radiology study notes, 
     <title>{title === 'Lightbox' ? title : `${title} · Lightbox`}</title>
     <script is:inline>
       (() => {
-        const get = (k, v) => { try { return localStorage.getItem(k) || v; } catch { return v; } };
+        const get = (k, v) => {
+          try {
+            return localStorage.getItem(k) || v;
+          } catch {
+            return v;
+          }
+        };
         // Focus mode is a reading mode: it only applies on a topic note, so the nav never vanishes elsewhere.
         const reading = (p) => /^\/study\/[^/]+\/[^/]+\/?$/.test(p) && !/\/print\/?$/.test(p);
         const apply = (doc = document, path = location.pathname) => {
-          const d = doc.documentElement, pref = get('lb-theme', 'system'), reader = reading(path);
+          const d = doc.documentElement,
+            pref = get('lb-theme', 'system'),
+            reader = reading(path);
           const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
           d.dataset.theme = dark ? 'dark' : 'light';
           d.dataset.themePref = pref;
           const m = get('lb-motion', 'system');
-          if (m === 'system') delete d.dataset.motion; else d.dataset.motion = m;
+          if (m === 'system') delete d.dataset.motion;
+          else d.dataset.motion = m;
           d.dataset.density = get('lb-density', 'comfortable');
           d.dataset.rail = get('lb-rail', 'open');
-          if (reader) d.dataset.reader = ''; else delete d.dataset.reader;
-          if (reader && get('lb-focus', 'off') === 'on') d.dataset.focus = 'on'; else delete d.dataset.focus;
+          if (reader) d.dataset.reader = '';
+          else delete d.dataset.reader;
+          if (reader && get('lb-focus', 'off') === 'on') d.dataset.focus = 'on';
+          else delete d.dataset.focus;
           const fs = get('lb-fs', '');
           if (fs) d.style.setProperty('--fs', fs + '%');
         };
@@ -44,7 +59,8 @@ const { title, description = 'Lightbox: verified FCPS-II radiology study notes, 
     </script>
     <ClientRouter fallback="swap" />
     <script is:inline>
-      if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
+      if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+        addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
     </script>
   </head>
   <body>

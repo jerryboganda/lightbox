@@ -7,6 +7,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const b = await readBody(request);
   if (!b) return fail('Invalid request.');
   try {
-    return Response.json(await generateMcqs(locals.user!.id, { topicSlug: b.topicSlug, factIds: b.factIds, n: b.n }, request.signal));
-  } catch (e) { return aiFail(e); }
+    return Response.json(
+      await generateMcqs(locals.user!.id, { topicSlug: b.topicSlug, factIds: b.factIds, n: b.n }, request.signal),
+    );
+  } catch (e) {
+    return aiFail(e);
+  }
 };

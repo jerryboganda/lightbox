@@ -7,7 +7,10 @@ export const GET: APIRoute = ({ locals, url }) => {
   const it = threadItem(url.searchParams.get('type'), url.searchParams.get('id'));
   if (!it) return fail('Unknown item.');
   const u = locals.user!;
-  return Response.json({ ...thread(u, it), me: { name: u.displayName, admin: u.role === 'admin' } }, { headers: { 'cache-control': 'no-store' } });
+  return Response.json(
+    { ...thread(u, it), me: { name: u.displayName, admin: u.role === 'admin' } },
+    { headers: { 'cache-control': 'no-store' } },
+  );
 };
 
 // { type, id, body, parentId? }

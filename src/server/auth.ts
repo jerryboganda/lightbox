@@ -3,7 +3,15 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { audit, db, now } from './db';
 
 export type Role = 'admin' | 'member';
-export interface SessionUser { id: number; username: string; displayName: string; role: Role; mustChange: boolean; sessionId: string; expiresAt: number }
+export interface SessionUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  mustChange: boolean;
+  sessionId: string;
+  expiresAt: number;
+}
 
 export const COOKIE = 'lb_session';
 const DAY = 86_400_000;
@@ -31,22 +39,40 @@ export const validUsername = (u: string) => /^[a-z0-9][a-z0-9._-]{2,31}$/i.test(
 
 export function createSession(userId: number, userAgent = '') {
   const token = randomBytes(32).toString('base64url');
-  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?)')
-    .run(sha(token), userId, now(), now() + TTL, userAgent.slice(0, 200));
+  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?)').run(
+    sha(token),
+    userId,
+    now(),
+    now() + TTL,
+    userAgent.slice(0, 200),
+  );
   return { token, expiresAt: now() + TTL };
 }
 
 export function readSession(token: string | undefined): SessionUser | null {
   if (!token) return null;
-  const row = db.prepare(`SELECT s.id sid, s.expires_at, u.id, u.username, u.display_name, u.role, u.must_change, u.disabled
-                          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).get(sha(token)) as any;
+  const row = db
+    .prepare(
+      `SELECT s.id sid, s.expires_at, u.id, u.username, u.display_name, u.role, u.must_change, u.disabled
+                          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+    )
+    .get(sha(token)) as any;
   if (!row || row.disabled || row.expires_at < now()) return null;
   let expiresAt = row.expires_at;
-  if (expiresAt - now() < TTL / 2) { // sliding renewal
+  if (expiresAt - now() < TTL / 2) {
+    // sliding renewal
     expiresAt = now() + TTL;
     db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(expiresAt, row.sid);
   }
-  return { id: row.id, username: row.username, displayName: row.display_name, role: row.role, mustChange: !!row.must_change, sessionId: row.sid, expiresAt };
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    role: row.role,
+    mustChange: !!row.must_change,
+    sessionId: row.sid,
+    expiresAt,
+  };
 }
 
 export const endSession = (sessionId: string) => db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
@@ -68,7 +94,12 @@ export async function login(username: string, password: string, ip: string, ua: 
   if (throttled(key)) return { error: 'Too many attempts. Wait 15 minutes and try again.' } as const;
   const u = db.prepare('SELECT id, password_hash, disabled FROM users WHERE username = ?').get(username) as any;
   const ok = u ? await verifyPassword(u.password_hash, password) : await verifyPassword(DUMMY, password);
-  if (!u || !ok || u.disabled) { noteFail(key); return { error: u?.disabled && ok ? 'This account is disabled. Ask your admin.' : 'Wrong username or password.' } as const; }
+  if (!u || !ok || u.disabled) {
+    noteFail(key);
+    return {
+      error: u?.disabled && ok ? 'This account is disabled. Ask your admin.' : 'Wrong username or password.',
+    } as const;
+  }
   fails.delete(key);
   audit(u.id, 'login');
   return { session: createSession(u.id, ua) } as const;
@@ -87,9 +118,16 @@ export async function changePassword(userId: number, current: string, next: stri
   return null;
 }
 
-export async function createUser(actorId: number | null, username: string, displayName: string, role: Role, password = tempPassword()) {
-  db.prepare('INSERT INTO users (username, display_name, password_hash, role, must_change, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-    .run(username, displayName, await hashPassword(password), role, now());
+export async function createUser(
+  actorId: number | null,
+  username: string,
+  displayName: string,
+  role: Role,
+  password = tempPassword(),
+) {
+  db.prepare(
+    'INSERT INTO users (username, display_name, password_hash, role, must_change, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+  ).run(username, displayName, await hashPassword(password), role, now());
   audit(actorId, 'user.create', username);
   return password;
 }
@@ -105,6 +143,7 @@ export async function resetPassword(actorId: number, userId: number) {
 // First boot: create the admin from env, once.
 export async function bootstrapAdmin() {
   const n = (db.prepare('SELECT COUNT(*) n FROM users').get() as any).n;
-  const u = process.env.ADMIN_USERNAME, p = process.env.ADMIN_INITIAL_PASSWORD;
+  const u = process.env.ADMIN_USERNAME,
+    p = process.env.ADMIN_INITIAL_PASSWORD;
   if (n === 0 && u && p) await createUser(null, u, process.env.ADMIN_DISPLAY_NAME || u, 'admin', p);
 }

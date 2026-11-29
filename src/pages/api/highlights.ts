@@ -1,5 +1,14 @@
 import type { APIRoute } from 'astro';
-import { addHighlight, deleteHighlight, fail, intId, listHighlights, readBody, updateHighlight, validPath } from '../../server/personal';
+import {
+  addHighlight,
+  deleteHighlight,
+  fail,
+  intId,
+  listHighlights,
+  readBody,
+  updateHighlight,
+  validPath,
+} from '../../server/personal';
 
 // ?path=/study/chest/... → highlights on that page
 export const GET: APIRoute = ({ locals, url }) => {
@@ -19,9 +28,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
 export const PATCH: APIRoute = async ({ request, locals }) => {
   const b = await readBody(request);
   if (!b) return fail('Nothing to change.');
-  return updateHighlight(locals.user!.id, intId(b.id), { color: b.color, note: b.note }) ? Response.json({ ok: true }) : fail('Highlight not found.', 404);
+  return updateHighlight(locals.user!.id, intId(b.id), { color: b.color, note: b.note })
+    ? Response.json({ ok: true })
+    : fail('Highlight not found.', 404);
 };
 
 // ?id=
 export const DELETE: APIRoute = ({ locals, url }) =>
-  deleteHighlight(locals.user!.id, intId(url.searchParams.get('id'))) ? Response.json({ ok: true }) : fail('Highlight not found.', 404);
+  deleteHighlight(locals.user!.id, intId(url.searchParams.get('id')))
+    ? Response.json({ ok: true })
+    : fail('Highlight not found.', 404);

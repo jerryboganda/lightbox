@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { Rating } from 'ts-fsrs';
-import { changePassword, createSession, createUser, endSession, login, readSession, resetPassword, tempPassword, validatePassword, validUsername } from '../../src/server/auth';
+import {
+  changePassword,
+  createSession,
+  createUser,
+  endSession,
+  login,
+  readSession,
+  resetPassword,
+  tempPassword,
+  validatePassword,
+  validUsername,
+} from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { recordAttempt, srsQueue, srsReview } from '../../src/server/progress';
 import { cards, mcqs } from '../../src/lib/data';
@@ -18,7 +29,7 @@ describe('auth', () => {
 
   it('signs in, forces a password change, and ends sessions', async () => {
     const pw = await createUser(null, 'tester', 'Test User', 'member');
-    expect((await login('tester', 'wrong-password-1', '1.1.1.1', ''))).toHaveProperty('error');
+    expect(await login('tester', 'wrong-password-1', '1.1.1.1', '')).toHaveProperty('error');
     const r = await login('TESTER', pw, '1.1.1.1', 'ua');
     expect(r).toHaveProperty('session');
     const token = 'session' in r ? r.session!.token : '';
@@ -33,7 +44,9 @@ describe('auth', () => {
   it('throttles repeated failures and resets revoke sessions', async () => {
     await createUser(null, 'victim', 'Victim', 'member', 'initial-pass-9');
     for (let i = 0; i < 8; i++) await login('victim', 'nope-nope-nope', '9.9.9.9', '');
-    expect(await login('victim', 'initial-pass-9', '9.9.9.9', '')).toMatchObject({ error: expect.stringMatching(/Too many/) });
+    expect(await login('victim', 'initial-pass-9', '9.9.9.9', '')).toMatchObject({
+      error: expect.stringMatching(/Too many/),
+    });
     const id = (db.prepare('SELECT id FROM users WHERE username = ?').get('victim') as any).id;
     const { token } = createSession(id);
     await resetPassword(id, id);
@@ -45,7 +58,8 @@ describe('progress', () => {
   const uid = () => (db.prepare('SELECT id FROM users WHERE username = ?').get('tester') as any).id as number;
 
   it('schedules a reviewed card and ignores duplicate offline syncs', () => {
-    const id = uid(), fact = cards[0].factId;
+    const id = uid(),
+      fact = cards[0].factId;
     expect(srsQueue(id).fresh).toContain(fact);
     expect(srsReview(id, fact, Rating.Good, Date.now(), 'client-1')).toBe(true);
     expect(srsReview(id, fact, Rating.Good, Date.now(), 'client-1')).toBe(true);

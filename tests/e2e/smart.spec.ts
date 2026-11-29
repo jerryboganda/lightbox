@@ -22,7 +22,11 @@ test('shortcuts stay quiet while typing', async ({ page, isMobile }) => {
   test.skip(isMobile, 'keyboard shortcuts are for desktop');
   await page.goto('/account');
   await page.waitForLoadState('networkidle');
-  const field = page.locator('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=time]), textarea').first();
+  const field = page
+    .locator(
+      'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=time]), textarea',
+    )
+    .first();
   test.skip(!(await field.count()), 'no text field on this page');
   await field.focus();
   await page.keyboard.type('?gs');
@@ -35,7 +39,8 @@ test('weekly challenge starts once and resumes after', async ({ page }) => {
   const tile = page.locator('#challenge');
   await expect(tile.getByRole('heading', { name: 'Weekly challenge' })).toBeVisible();
   const start = tile.getByRole('button', { name: /Start this week's challenge/ });
-  if (await start.count()) await start.click(); else await tile.getByRole('link', { name: /Resume the challenge/ }).click();
+  if (await start.count()) await start.click();
+  else await tile.getByRole('link', { name: /Resume the challenge/ }).click();
   await expect(page).toHaveURL(/\/practice\/exam\/\d+/);
   const exam = page.url();
   await page.goto('/class');
@@ -44,8 +49,12 @@ test('weekly challenge starts once and resumes after', async ({ page }) => {
 });
 
 test('challenge API returns the same session every time', async ({ page }) => {
-  const a = await page.request.post('/api/challenge', { headers: { accept: 'application/json', 'content-type': 'application/json' } });
-  const b = await page.request.post('/api/challenge', { headers: { accept: 'application/json', 'content-type': 'application/json' } });
+  const a = await page.request.post('/api/challenge', {
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+  });
+  const b = await page.request.post('/api/challenge', {
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+  });
   expect(a.status()).toBe(201);
   expect((await a.json()).id).toBe((await b.json()).id);
 });
@@ -76,6 +85,14 @@ for (const path of ['/class', '/library/high-yield', '/practice']) {
     await page.waitForTimeout(900);
     const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-    expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    expect(
+      bad.map(
+        (v) =>
+          `${v.id}: ${v.nodes
+            .slice(0, 3)
+            .map((n) => n.target.join(' '))
+            .join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 }

@@ -5,18 +5,31 @@ import AxeBuilder from '@axe-core/playwright';
 // Runs once per project against one database, so every test sets up and cleans up its own state.
 const TOPIC = '/study/physics/bremsstrahlung';
 const hydrated = (page: Page, name: string) =>
-  page.waitForFunction((n) => [...document.querySelectorAll('astro-island')].some((i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr')), name);
+  page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll('astro-island')].some(
+        (i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr'),
+      ),
+    name,
+  );
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 // Select characters [a, b) of the first text inside `sel` (bullet text in a topic note).
-const select = (page: Page, sel: string, a: number, b: number) => page.evaluate(([sel, a, b]) => {
-  const el = document.querySelector(sel as string)!;
-  const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
-  const r = document.createRange();
-  r.setStart(t, a as number); r.setEnd(t, Math.min(b as number, t.data.length));
-  getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
-}, [sel, a, b] as const);
-const mark = (page: Page, type: string, id: string, kind: string, on: boolean) => page.request.post('/api/marks', { data: { type, id, kind, on } });
+const select = (page: Page, sel: string, a: number, b: number) =>
+  page.evaluate(
+    ([sel, a, b]) => {
+      const el = document.querySelector(sel as string)!;
+      const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
+      const r = document.createRange();
+      r.setStart(t, a as number);
+      r.setEnd(t, Math.min(b as number, t.data.length));
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+    },
+    [sel, a, b] as const,
+  );
+const mark = (page: Page, type: string, id: string, kind: string, on: boolean) =>
+  page.request.post('/api/marks', { data: { type, id, kind, on } });
 // Bodiless DELETEs need a non-form content type to pass Astro's origin check, as the app's own fetches send.
 const del = (page: Page, url: string) => page.request.delete(url, { headers: { 'content-type': 'application/json' } });
 
@@ -49,7 +62,10 @@ test('highlight a selection, see it again after reload, recolour, annotate and d
   await select(page, '#main .point p', 0, 24);
   const bar = page.getByRole('toolbar', { name: 'Selection tools' });
   await expect(bar).toBeVisible();
-  const [res] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/highlights') && r.request().method() === 'POST'), bar.getByRole('button', { name: 'Highlight green' }).click()]);
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/api/highlights') && r.request().method() === 'POST'),
+    bar.getByRole('button', { name: 'Highlight green' }).click(),
+  ]);
   const { id } = await res.json();
   await expect(bar).toBeHidden();
 
@@ -64,7 +80,16 @@ test('highlight a selection, see it again after reload, recolour, annotate and d
   await expect(hl).toHaveAttribute('data-color', 'violet');
   await editor.getByLabel('Note on this highlight').fill('Ask about the K-edge in the viva');
   // Closing straight after typing still sends the note.
-  await Promise.all([page.waitForResponse((r) => r.url().includes('/api/highlights') && r.request().method() === 'PATCH' && !!r.request().postData()?.includes('K-edge') && r.ok()), page.keyboard.press('Escape')]);
+  await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.url().includes('/api/highlights') &&
+        r.request().method() === 'PATCH' &&
+        !!r.request().postData()?.includes('K-edge') &&
+        r.ok(),
+    ),
+    page.keyboard.press('Escape'),
+  ]);
   await expect(editor).toBeHidden();
 
   await page.reload();
@@ -86,13 +111,19 @@ test('make a flashcard from a selection; it joins the review queue and my cards'
   await page.goto(TOPIC);
   await hydrated(page, 'Highlighter');
   await select(page, '#main .point p', 0, 30);
-  await page.getByRole('toolbar', { name: 'Selection tools' }).getByRole('button', { name: 'Make a flashcard' }).click();
+  await page
+    .getByRole('toolbar', { name: 'Selection tools' })
+    .getByRole('button', { name: 'Make a flashcard' })
+    .click();
   const dlg = page.getByRole('dialog', { name: 'New flashcard' });
   await expect(dlg).toBeVisible();
   await expect(dlg.getByLabel('Front')).not.toHaveValue('');
   await expect(dlg.getByLabel(/Back/)).not.toHaveValue(''); // prefilled from the fact statement
   await dlg.getByLabel('Front').fill('E2E: what does this bullet say?');
-  const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/cards') && r.request().method() === 'POST'), dlg.getByRole('button', { name: 'Save card' }).click()]);
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/cards') && r.request().method() === 'POST'),
+    dlg.getByRole('button', { name: 'Save card' }).click(),
+  ]);
   const { id } = await res.json();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole('status').getByText(/Card added/)).toBeVisible();
@@ -181,7 +212,9 @@ test('a flashcard can be marked weak and appears under weak spots', async ({ pag
   await page.getByRole('button', { name: /^Good/ }).click();
   await expect(flag).not.toHaveAttribute('data-id', id!);
   const [nType, nId] = [await flag.getAttribute('data-type'), await flag.getAttribute('data-id')];
-  const nextWeak = (await (await page.request.get('/api/marks')).json()).some((m: any) => m.kind === 'weak' && m.type === nType && m.id === nId);
+  const nextWeak = (await (await page.request.get('/api/marks')).json()).some(
+    (m: any) => m.kind === 'weak' && m.type === nType && m.id === nId,
+  );
   await expect(flag).toHaveAttribute('aria-pressed', String(nextWeak));
   await page.goto('/library?tab=weak');
   await expect(page.getByRole('button', { name: `Weak spot: ${id}` })).toBeVisible();
@@ -212,16 +245,28 @@ test('atlas images can be bookmarked from the grid', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  expect((await (await page.request.get('/api/marks')).json()).some((m: any) => m.type === 'image' && m.id === file)).toBe(true);
+  expect(
+    (await (await page.request.get('/api/marks')).json()).some((m: any) => m.type === 'image' && m.id === file),
+  ).toBe(true);
   await mark(page, 'image', file, 'bookmark', false);
 });
 
 test('personal APIs reject bad input', async ({ page }) => {
   const r = page.request;
-  expect((await r.post('/api/marks', { data: { type: 'fact', id: 'F-NOPE', kind: 'bookmark', on: true } })).status()).toBe(400);
-  expect((await r.post('/api/marks', { data: { type: 'user', id: '1', kind: 'bookmark', on: true } })).status()).toBe(400);
-  expect((await r.post('/api/highlights', { data: { path: 'https://evil.example', quote: 'x y', color: 'amber' } })).status()).toBe(400);
-  expect((await r.post('/api/highlights', { data: { path: '/study', quote: 'x y', color: 'red' } })).status()).toBe(400);
+  expect(
+    (await r.post('/api/marks', { data: { type: 'fact', id: 'F-NOPE', kind: 'bookmark', on: true } })).status(),
+  ).toBe(400);
+  expect((await r.post('/api/marks', { data: { type: 'user', id: '1', kind: 'bookmark', on: true } })).status()).toBe(
+    400,
+  );
+  expect(
+    (
+      await r.post('/api/highlights', { data: { path: 'https://evil.example', quote: 'x y', color: 'amber' } })
+    ).status(),
+  ).toBe(400);
+  expect((await r.post('/api/highlights', { data: { path: '/study', quote: 'x y', color: 'red' } })).status()).toBe(
+    400,
+  );
   expect((await r.patch('/api/collections/999999', { data: { name: 'x' } })).status()).toBe(404);
   expect((await r.post('/api/collections', { data: { name: '' } })).status()).toBe(400);
   expect((await r.put('/api/notes', { data: { type: 'topic', id: 'nope', body: 'x' } })).status()).toBe(400);
@@ -237,10 +282,19 @@ async function seed(page: Page) {
   await mark(page, 'fact', facts[1].id, 'weak', true);
   await page.request.put('/api/notes', { data: { type: 'fact', id: facts[0].id, body: 'Scan note' } });
   if (!(await (await page.request.get(`/api/highlights?path=${encodeURIComponent(TOPIC)}`)).json()).length)
-    await page.request.post('/api/highlights', { data: { path: TOPIC, quote: 'Bremsstrahlung', color: 'cyan', note: 'scan' } });
-  if (!(await (await page.request.get('/api/cards')).json()).length) await page.request.post('/api/cards', { data: { front: 'Scan front', back: 'Scan back' } });
+    await page.request.post('/api/highlights', {
+      data: { path: TOPIC, quote: 'Bremsstrahlung', color: 'cyan', note: 'scan' },
+    });
+  if (!(await (await page.request.get('/api/cards')).json()).length)
+    await page.request.post('/api/cards', { data: { front: 'Scan front', back: 'Scan back' } });
   const cols = await (await page.request.get('/api/collections')).json();
-  const c = cols.find((x: any) => x.name === 'Scan collection') ?? await (await page.request.post('/api/collections', { data: { name: 'Scan collection', description: 'For accessibility scans' } })).json();
+  const c =
+    cols.find((x: any) => x.name === 'Scan collection') ??
+    (await (
+      await page.request.post('/api/collections', {
+        data: { name: 'Scan collection', description: 'For accessibility scans' },
+      })
+    ).json());
   await page.request.post(`/api/collections/${c.id}/items`, { data: { type: 'fact', id: facts[0].id, on: true } });
   await page.request.patch(`/api/collections/${c.id}`, { data: { shared: true } });
   return c.id as number;
@@ -250,13 +304,32 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`no serious accessibility issues on the library (${scheme})`, async ({ page }) => {
     const cid = await seed(page);
     await page.emulateMedia({ colorScheme: scheme });
-    for (const path of ['/library', '/library?tab=weak', '/library?tab=collections', '/library?tab=notes', '/library?tab=highlights', '/library?tab=cards', '/library?tab=history', '/library/shared', `/library/c/${cid}`, '/library/c/999999']) {
+    for (const path of [
+      '/library',
+      '/library?tab=weak',
+      '/library?tab=collections',
+      '/library?tab=notes',
+      '/library?tab=highlights',
+      '/library?tab=cards',
+      '/library?tab=history',
+      '/library/shared',
+      `/library/c/${cid}`,
+      '/library/c/999999',
+    ]) {
       await page.goto(path);
       await page.waitForTimeout(900);
       await noHorizontalScroll(page);
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-      expect(bad.map((v) => `${path} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      expect(
+        bad.map(
+          (v) =>
+            `${path} ${v.id}: ${v.nodes
+              .slice(0, 3)
+              .map((n) => n.target.join(' '))
+              .join(', ')}`,
+        ),
+      ).toEqual([]);
     }
   });
 

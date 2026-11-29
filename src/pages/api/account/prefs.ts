@@ -13,7 +13,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
   if ('remindAt' in b) {
     const m = b.remindAt;
-    if (m !== null && (typeof m !== 'number' || !Number.isInteger(m) || m < 0 || m > 1439)) return fail('Pick a reminder time.');
+    if (m !== null && (typeof m !== 'number' || !Number.isInteger(m) || m < 0 || m > 1439))
+      return fail('Pick a reminder time.');
     setPrefs(uid, { remindAt: m ?? undefined });
   }
   const p = getProfile(uid);

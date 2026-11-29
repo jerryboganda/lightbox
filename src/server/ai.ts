@@ -11,16 +11,37 @@ import { expandQuery } from '../lib/synonyms';
 
 // AI gateway (OpenCode Go, OpenAI-compatible): grounding on Lightbox facts, per-user daily caps, a global concurrency limit and a shared cache.
 export type Kind = 'explain' | 'dispute' | 'tutor' | 'generate' | 'mistake' | 'aid' | 'coach';
-export interface Msg { role: 'system' | 'user' | 'assistant'; content: string }
-export interface Quota { used: number; cap: number }
-export interface Cite { id: string; fact: string; label: string }
+export interface Msg {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+export interface Quota {
+  used: number;
+  cap: number;
+}
+export interface Cite {
+  id: string;
+  fact: string;
+  label: string;
+}
 export class AiError extends Error {
-  constructor(public status: number, message: string, public quota?: Quota) { super(message); }
+  constructor(
+    public status: number,
+    message: string,
+    public quota?: Quota,
+  ) {
+    super(message);
+  }
 }
 
 /** Tuning knobs; tests shrink the waits. */
 export const AI = { concurrent: 2, queueMs: 8_000, queueMax: 8, idleMs: 45_000, history: 12, k: 10 };
-export const MSG = { off: 'AI is not configured on this server.', unavailable: 'AI unavailable.', busy: 'AI is busy, try again shortly.', silent: 'AI did not answer.' };
+export const MSG = {
+  off: 'AI is not configured on this server.',
+  unavailable: 'AI unavailable.',
+  busy: 'AI is busy, try again shortly.',
+  silent: 'AI did not answer.',
+};
 const GO = 'https://opencode.ai/zen/go/v1';
 const ZEN = 'https://opencode.ai/zen/v1/chat/completions';
 const CACHED = new Set<Kind>(['explain', 'dispute', 'mistake', 'aid']);
@@ -45,18 +66,30 @@ export const aiEnabled = () => !!env().key;
 
 // ---- quota ----
 export function quota(uid: number): Quota {
-  const r = db.prepare('SELECT u.role, COALESCE(a.n, 0) n FROM users u LEFT JOIN ai_usage a ON a.user_id = u.id AND a.day = ? WHERE u.id = ?').get(dayKey(now()), uid) as { role: string; n: number } | undefined;
+  const r = db
+    .prepare(
+      'SELECT u.role, COALESCE(a.n, 0) n FROM users u LEFT JOIN ai_usage a ON a.user_id = u.id AND a.day = ? WHERE u.id = ?',
+    )
+    .get(dayKey(now()), uid) as { role: string; n: number } | undefined;
   return { used: r?.n ?? 0, cap: env().cap * (r?.role === 'admin' ? 3 : 1) };
 }
 const charge = (uid: number, day: string, n: number, tokens = 0) =>
-  db.prepare('INSERT INTO ai_usage (user_id, day, n, tokens) VALUES (?, ?, MAX(0, ?), ?) ON CONFLICT (user_id, day) DO UPDATE SET n = MAX(0, n + ?), tokens = tokens + excluded.tokens')
+  db
+    .prepare(
+      'INSERT INTO ai_usage (user_id, day, n, tokens) VALUES (?, ?, MAX(0, ?), ?) ON CONFLICT (user_id, day) DO UPDATE SET n = MAX(0, n + ?), tokens = tokens + excluded.tokens',
+    )
     .run(uid, day, n, tokens, n);
 
 /** Throws unless AI is configured and the caller has requests left today. */
 export function assertReady(uid: number) {
   if (!env().key) throw new AiError(503, MSG.off);
   const q = quota(uid);
-  if (q.used >= q.cap) throw new AiError(429, `You have used all ${q.cap} of today's AI requests. They reset at midnight, Pakistan time.`, q);
+  if (q.used >= q.cap)
+    throw new AiError(
+      429,
+      `You have used all ${q.cap} of today's AI requests. They reset at midnight, Pakistan time.`,
+      q,
+    );
   return q;
 }
 
@@ -66,17 +99,32 @@ let inFlight = 0;
 const queue: (() => void)[] = [];
 const busyUsers = new Set<number>();
 function acquire() {
-  if (inFlight < AI.concurrent) { inFlight++; return Promise.resolve(); }
+  if (inFlight < AI.concurrent) {
+    inFlight++;
+    return Promise.resolve();
+  }
   if (queue.length >= AI.queueMax) return Promise.reject(new AiError(429, MSG.busy));
   return new Promise<void>((res, rej) => {
-    const go = () => { clearTimeout(t); res(); };
-    const t = setTimeout(() => { const i = queue.indexOf(go); if (i >= 0) queue.splice(i, 1); rej(new AiError(429, MSG.busy)); }, AI.queueMs);
+    const go = () => {
+      clearTimeout(t);
+      res();
+    };
+    const t = setTimeout(() => {
+      const i = queue.indexOf(go);
+      if (i >= 0) queue.splice(i, 1);
+      rej(new AiError(429, MSG.busy));
+    }, AI.queueMs);
     queue.push(go);
   });
 }
-const release = () => { const next = queue.shift(); if (next) next(); else inFlight--; };
+const release = () => {
+  const next = queue.shift();
+  if (next) next();
+  else inFlight--;
+};
 
-const statusError = (s: number) => (s === 429 ? new AiError(429, MSG.busy) : s >= 500 ? new AiError(502, MSG.silent) : new AiError(502, MSG.unavailable));
+const statusError = (s: number) =>
+  s === 429 ? new AiError(429, MSG.busy) : s >= 500 ? new AiError(502, MSG.silent) : new AiError(502, MSG.unavailable);
 export const toAiError = (e: unknown) => (e instanceof AiError ? e : new AiError(504, MSG.silent));
 
 /** The `data:` payloads of a server-sent event stream, whatever the chunking. */
@@ -92,24 +140,54 @@ export async function* sseData(body: ReadableStream<Uint8Array>) {
   if (buf.startsWith('data:')) yield buf.slice(5).trim();
 }
 
-export interface CallOpts { kind: Kind; userId: number; session: string; messages: Msg[]; stream?: boolean; maxTokens?: number; temperature?: number; signal?: AbortSignal; fresh?: boolean }
-export interface CallResult { text: string; cached: boolean; tokens: number; quota: Quota; event: number }
+export interface CallOpts {
+  kind: Kind;
+  userId: number;
+  session: string;
+  messages: Msg[];
+  stream?: boolean;
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+  fresh?: boolean;
+}
+export interface CallResult {
+  text: string;
+  cached: boolean;
+  tokens: number;
+  quota: Quota;
+  event: number;
+}
 
-const cacheKey = (kind: Kind, messages: Msg[]) => createHash('sha256').update(`${kind}|${env().model}|${JSON.stringify(messages)}`).digest('hex');
+const cacheKey = (kind: Kind, messages: Msg[]) =>
+  createHash('sha256')
+    .update(`${kind}|${env().model}|${JSON.stringify(messages)}`)
+    .digest('hex');
 
 // ---- telemetry: one row per answered, cached or failed request, for the admin "AI quality" panel. Never breaks a request. ----
 const EVENT_DAYS = 90;
 function logEvent(uid: number, kind: Kind, e: { cached?: boolean; ok?: boolean; tokens?: number; ms?: number }) {
   try {
-    if (Math.random() < 0.02) db.prepare('DELETE FROM ai_events WHERE created_at < ?').run(now() - EVENT_DAYS * 86_400_000);
-    return Number(db.prepare('INSERT INTO ai_events (user_id, kind, cached, ok, tokens, ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(uid, kind, e.cached ? 1 : 0, e.ok === false ? 0 : 1, e.tokens ?? 0, Math.round(e.ms ?? 0), now()).lastInsertRowid);
-  } catch { return 0; }
+    if (Math.random() < 0.02)
+      db.prepare('DELETE FROM ai_events WHERE created_at < ?').run(now() - EVENT_DAYS * 86_400_000);
+    return Number(
+      db
+        .prepare(
+          'INSERT INTO ai_events (user_id, kind, cached, ok, tokens, ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(uid, kind, e.cached ? 1 : 0, e.ok === false ? 0 : 1, e.tokens ?? 0, Math.round(e.ms ?? 0), now())
+        .lastInsertRowid,
+    );
+  } catch {
+    return 0;
+  }
 }
 /** Records how well an answer stood on the facts and returns that grounding. */
 export function markEvent(event: number, answer: string, cites: number): Grounded {
   const g = grounding(answer, cites);
-  try { if (event) db.prepare('UPDATE ai_events SET cites = ?, grounded = ? WHERE id = ?').run(cites, g, event); } catch {}
+  try {
+    if (event) db.prepare('UPDATE ai_events SET cites = ?, grounded = ? WHERE id = ?').run(cites, g, event);
+  } catch {}
   return g;
 }
 
@@ -124,7 +202,13 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
     if (hit) {
       db.prepare('UPDATE ai_cache SET hits = hits + 1 WHERE key = ?').run(ck);
       yield hit.body;
-      return { text: hit.body, cached: true, tokens: 0, quota: quota(o.userId), event: logEvent(o.userId, o.kind, { cached: true }) };
+      return {
+        text: hit.body,
+        cached: true,
+        tokens: 0,
+        quota: quota(o.userId),
+        event: logEvent(o.userId, o.kind, { cached: true }),
+      };
     }
   }
   const t0 = Date.now();
@@ -132,19 +216,30 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
   if (busyUsers.has(o.userId)) throw new AiError(429, 'Wait for your current AI answer to finish.');
   busyUsers.add(o.userId);
   const day = dayKey(now());
-  let out = '', tokens = 0, held = false, charged = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let out = '',
+    tokens = 0,
+    held = false,
+    charged = false,
+    timer: ReturnType<typeof setTimeout> | undefined;
   let idle = new AbortController();
   // No idle abort when streaming is disabled: UBAG-style providers can hold the socket
-// silently (20-40 s) before the first byte, so a 45 s timer would abort a live request.
+  // silently (20-40 s) before the first byte, so a 45 s timer would abort a live request.
   const wantStream = c.stream && !!o.stream;
-  const bump = wantStream ? () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), AI.idleMs); } : () => {};
+  const bump = wantStream
+    ? () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => idle.abort(), AI.idleMs);
+      }
+    : () => {};
   try {
     await acquire();
     held = true;
     o.signal?.throwIfAborted(); // the student left while queued: nothing is sent, so nothing is counted
     charge(o.userId, day, 1);
     charged = true;
-    let res: Response | undefined, model = c.model, err = new AiError(504, MSG.silent);
+    let res: Response | undefined,
+      model = c.model,
+      err = new AiError(504, MSG.silent);
     // Fall back to paid Zen only when Go itself failed (5xx or no answer), never on auth or rate limits.
     for (const [url, m] of [[c.url, c.model], ...(c.fallback ? [[ZEN, c.fallback]] : [])]) {
       idle = new AbortController();
@@ -153,10 +248,28 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
         const r = await fetch(url, {
           method: 'POST',
           signal: o.signal ? AbortSignal.any([o.signal, idle.signal]) : idle.signal,
-          headers: { authorization: `Bearer ${c.key}`, 'content-type': 'application/json', 'x-opencode-session': o.session, 'user-agent': 'lightbox-tutor/1.0' },
-          body: JSON.stringify({ model: m, messages: o.messages, stream: c.stream && !!o.stream, max_tokens: o.maxTokens ?? 800, temperature: o.temperature ?? 0.3, response_format: o.kind === 'generate' ? { type: 'json_object' } : undefined, ubag_nonce: randomUUID(), ...(c.reasoning ? { reasoning_effort: c.reasoning } : {}) }),
+          headers: {
+            authorization: `Bearer ${c.key}`,
+            'content-type': 'application/json',
+            'x-opencode-session': o.session,
+            'user-agent': 'lightbox-tutor/1.0',
+          },
+          body: JSON.stringify({
+            model: m,
+            messages: o.messages,
+            stream: c.stream && !!o.stream,
+            max_tokens: o.maxTokens ?? 800,
+            temperature: o.temperature ?? 0.3,
+            response_format: o.kind === 'generate' ? { type: 'json_object' } : undefined,
+            ubag_nonce: randomUUID(),
+            ...(c.reasoning ? { reasoning_effort: c.reasoning } : {}),
+          }),
         });
-        if (r.ok) { res = r; model = m; break; }
+        if (r.ok) {
+          res = r;
+          model = m;
+          break;
+        }
         r.body?.cancel().catch(() => {});
         err = statusError(r.status);
         if (r.status < 500) break;
@@ -171,11 +284,18 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
         bump();
         if (data === '[DONE]') break;
         let j: any;
-        try { j = JSON.parse(data); } catch { continue; }
+        try {
+          j = JSON.parse(data);
+        } catch {
+          continue;
+        }
         if (j.error) throw new AiError(502, MSG.silent);
         if (j.usage?.total_tokens) tokens = j.usage.total_tokens;
         const d = j.choices?.[0]?.delta?.content;
-        if (typeof d === 'string' && d) { out += d; yield d; }
+        if (typeof d === 'string' && d) {
+          out += d;
+          yield d;
+        }
       }
     } else {
       const j = (await res.json().catch(() => null)) as any;
@@ -185,8 +305,17 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
       if (out) yield out;
     }
     if (!out.trim()) throw new AiError(502, MSG.silent);
-    if (ck) db.prepare('INSERT OR REPLACE INTO ai_cache (key, kind, model, body, created_at, hits) VALUES (?, ?, ?, ?, ?, 0)').run(ck, o.kind, model, out, now());
-    return { text: out, cached: false, tokens, quota: quota(o.userId), event: logEvent(o.userId, o.kind, { tokens, ms: Date.now() - t0 }) };
+    if (ck)
+      db.prepare(
+        'INSERT OR REPLACE INTO ai_cache (key, kind, model, body, created_at, hits) VALUES (?, ?, ?, ?, ?, 0)',
+      ).run(ck, o.kind, model, out, now());
+    return {
+      text: out,
+      cached: false,
+      tokens,
+      quota: quota(o.userId),
+      event: logEvent(o.userId, o.kind, { tokens, ms: Date.now() - t0 }),
+    };
   } catch (e) {
     if (charged && !out && !o.signal?.aborted) charge(o.userId, day, -1);
     if (held && !o.signal?.aborted) logEvent(o.userId, o.kind, { ok: false, ms: Date.now() - t0 });
@@ -201,7 +330,8 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
 
 // ---- HTTP helpers ----
 export const aiFail = (e: unknown) => {
-  if (!(e instanceof AiError) && !(e instanceof Error && e.name === 'AbortError')) log('error', 'ai', { message: errorText(e) });
+  if (!(e instanceof AiError) && !(e instanceof Error && e.name === 'AbortError'))
+    log('error', 'ai', { message: errorText(e) });
   const x = toAiError(e);
   return Response.json({ error: x.message, quota: x.quota }, { status: x.status });
 };
@@ -214,7 +344,11 @@ export const follow = (signal: AbortSignal) => {
 
 /** Streams a generator as server-sent events: {d} per chunk, then {done, ...result} or {error}.
  *  Errors before the first chunk (no key, cap, busy) become a JSON response with their status. */
-export async function sse(gen: AsyncGenerator<string, object>, ac: AbortController, extra: object = {}): Promise<Response> {
+export async function sse(
+  gen: AsyncGenerator<string, object>,
+  ac: AbortController,
+  extra: object = {},
+): Promise<Response> {
   // Fail fast for auth/cap busy cases so callers still receive a proper status code.
   const first = gen.next();
   const raced = await Promise.race([
@@ -223,58 +357,118 @@ export async function sse(gen: AsyncGenerator<string, object>, ac: AbortControll
   ]);
   if (raced.kind === 'error') return aiFail(raced.e);
   const enc = new TextEncoder();
-  return new Response(new ReadableStream({
-    async start(c) {
-      const send = (o: object) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
-      // Heartbeat so transparent proxies do not idle-close while a slow provider
-      // (UBAG browser jobs: 20-90 s) runs before its first byte.
-      const timer = setInterval(() => { try { send({ d: '' }); } catch {} }, 8000);
-      let r: IteratorResult<string, object> = (raced as any).v;
-      try {
-        // If the generator had not returned yet, await it now.
-        if (raced.kind === 'pending') r = await first;
-        while (!r.done) { send({ d: r.value }); r = await gen.next(); }
-        send({ done: true, ...r.value, ...extra });
-      } catch (e) {
-        if (!ac.signal.aborted) try { send({ error: toAiError(e).message }); } catch {}
-      } finally {
-        clearInterval(timer);
-        await gen.return(undefined as never).catch(() => {});
-        try { c.close(); } catch {}
-      }
+  return new Response(
+    new ReadableStream({
+      async start(c) {
+        const send = (o: object) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
+        // Heartbeat so transparent proxies do not idle-close while a slow provider
+        // (UBAG browser jobs: 20-90 s) runs before its first byte.
+        const timer = setInterval(() => {
+          try {
+            send({ d: '' });
+          } catch {}
+        }, 8000);
+        let r: IteratorResult<string, object> = (raced as any).v;
+        try {
+          // If the generator had not returned yet, await it now.
+          if (raced.kind === 'pending') r = await first;
+          while (!r.done) {
+            send({ d: r.value });
+            r = await gen.next();
+          }
+          send({ done: true, ...r.value, ...extra });
+        } catch (e) {
+          if (!ac.signal.aborted)
+            try {
+              send({ error: toAiError(e).message });
+            } catch {}
+        } finally {
+          clearInterval(timer);
+          await gen.return(undefined as never).catch(() => {});
+          try {
+            c.close();
+          } catch {}
+        }
+      },
+      cancel() {
+        ac.abort();
+      },
+    }),
+    {
+      headers: {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-accel-buffering': 'no',
+      },
     },
-    cancel() { ac.abort(); },
-  }), { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+  );
 }
 
 // ---- grounding ----
-const STOP = new Set('a an and are as at be by can do does for from has have how i in is it its me of on or the their there these this to was what when where which who why will with you your about explain tell give list'.split(' '));
+const STOP = new Set(
+  'a an and are as at be by can do does for from has have how i in is it its me of on or the their there these this to was what when where which who why will with you your about explain tell give list'.split(
+    ' ',
+  ),
+);
 let index: MiniSearch | undefined;
-const searchIndex = () => (index ??= (() => {
-  // The note a fact sits under (section heading and bullet wording) often names it the way a student would ask.
-  const notes = new Map<string, string[]>();
-  for (const t of topicBySlug.values()) for (const s of t.sections) for (const b of s.bullets) for (const id of b.ids) {
-    const n = notes.get(id) ?? [];
-    if (n.length < 4) n.push(`${s.heading} ${b.text}`);
-    notes.set(id, n);
-  }
-  const ms = new MiniSearch({
-    fields: ['fact', 'topics', 'kind', 'system', 'notes'],
-    processTerm: (t) => { const w = t.toLowerCase(); return STOP.has(w) ? null : w; },
-    searchOptions: { boost: { fact: 2, topics: 1.5, notes: 1 }, prefix: (t) => t.length > 3, fuzzy: (t) => (t.length > 4 ? 0.2 : false) },
-  });
-  ms.addAll(facts.map((f) => ({ id: f.id, fact: f.fact, topics: f.topics.map((s) => topicBySlug.get(s)?.title ?? '').join(' '), kind: f.kind, system: SYSTEMS[f.system]?.label ?? '', notes: (notes.get(f.id) ?? []).join(' ') })));
-  return ms;
-})());
+const searchIndex = () =>
+  (index ??= (() => {
+    // The note a fact sits under (section heading and bullet wording) often names it the way a student would ask.
+    const notes = new Map<string, string[]>();
+    for (const t of topicBySlug.values())
+      for (const s of t.sections)
+        for (const b of s.bullets)
+          for (const id of b.ids) {
+            const n = notes.get(id) ?? [];
+            if (n.length < 4) n.push(`${s.heading} ${b.text}`);
+            notes.set(id, n);
+          }
+    const ms = new MiniSearch({
+      fields: ['fact', 'topics', 'kind', 'system', 'notes'],
+      processTerm: (t) => {
+        const w = t.toLowerCase();
+        return STOP.has(w) ? null : w;
+      },
+      searchOptions: {
+        boost: { fact: 2, topics: 1.5, notes: 1 },
+        prefix: (t) => t.length > 3,
+        fuzzy: (t) => (t.length > 4 ? 0.2 : false),
+      },
+    });
+    ms.addAll(
+      facts.map((f) => ({
+        id: f.id,
+        fact: f.fact,
+        topics: f.topics.map((s) => topicBySlug.get(s)?.title ?? '').join(' '),
+        kind: f.kind,
+        system: SYSTEMS[f.system]?.label ?? '',
+        notes: (notes.get(f.id) ?? []).join(' '),
+      })),
+    );
+    return ms;
+  })());
 /** Top-k facts for a question; abbreviations and British/American spellings are expanded first. */
 export const retrieve = (q: string, k = AI.k): Fact[] =>
-  searchIndex().search(expandQuery(q.slice(0, 600))).slice(0, k).map((r) => factById.get(String(r.id))!).filter(Boolean);
+  searchIndex()
+    .search(expandQuery(q.slice(0, 600)))
+    .slice(0, k)
+    .map((r) => factById.get(String(r.id))!)
+    .filter(Boolean);
 
-export const topicFacts = (t: Topic) => [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))].map((id) => factById.get(id)!).filter(Boolean);
-const STATUS: Record<string, string> = { cited: 'verified, cited', agreed: 'verified', unchecked: 'UNCHECKED, not verified', disputed: 'DISPUTED, sources disagree' };
+export const topicFacts = (t: Topic) =>
+  [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))]
+    .map((id) => factById.get(id)!)
+    .filter(Boolean);
+const STATUS: Record<string, string> = {
+  cited: 'verified, cited',
+  agreed: 'verified',
+  unchecked: 'UNCHECKED, not verified',
+  disputed: 'DISPUTED, sources disagree',
+};
 export const factLine = (f: Fact) =>
   `[${f.id}] (${STATUS[f.label] ?? f.label}${isEditionClash(f) ? '; edition clash' : ''}; ${SYSTEMS[f.system]?.label ?? f.system}) ${f.fact}` +
-  (f.paperDiffers ? `\n  The paper printed: ${f.paperDiffers}` : '') + (f.edition ? `\n  Edition: ${f.edition}` : '');
+  (f.paperDiffers ? `\n  The paper printed: ${f.paperDiffers}` : '') +
+  (f.edition ? `\n  Edition: ${f.edition}` : '');
 
 const ID_RE = /\bF-[A-Z]+-\d{3}[a-z]?\b/g;
 /** Fact ids cited in an answer, keeping only real ids that were given to the model. */
@@ -282,7 +476,11 @@ export const citeIds = (answer: string, provided: Iterable<string>) => {
   const ok = new Set(provided);
   return [...new Set(answer.match(ID_RE) ?? [])].filter((id) => ok.has(id) && factById.has(id));
 };
-export const citeInfo = (ids: string[]): Cite[] => ids.flatMap((id) => { const f = factById.get(id); return f ? [{ id, fact: f.fact, label: f.label }] : []; });
+export const citeInfo = (ids: string[]): Cite[] =>
+  ids.flatMap((id) => {
+    const f = factById.get(id);
+    return f ? [{ id, fact: f.fact, label: f.label }] : [];
+  });
 
 const RULES = `You are Lightbox Tutor, an exam tutor for FCPS-II radiology candidates in Pakistan.
 Use ONLY the Lightbox facts provided. Each fact starts with its id in square brackets, then its status.
@@ -293,42 +491,88 @@ Use ONLY the Lightbox facts provided. Each fact starts with its id in square bra
 - Be concise and exam-focused. Plain text only: short paragraphs, "- " bullet lists and **bold** for key terms. No headings, tables, links or HTML.`;
 
 // ---- explain this fact ----
-export async function* explainFact(uid: number, factId: string, fresh = false, signal?: AbortSignal): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+export async function* explainFact(
+  uid: number,
+  factId: string,
+  fresh = false,
+  signal?: AbortSignal,
+): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
   const f = factById.get(factId);
   if (!f) throw new AiError(404, 'Fact not found.');
-  const near = [...facts.filter((x) => x !== f && x.topics.some((s) => f.topics.includes(s))), ...facts.filter((x) => x !== f && x.file === f.file && x.unit === f.unit)];
+  const near = [
+    ...facts.filter((x) => x !== f && x.topics.some((s) => f.topics.includes(s))),
+    ...facts.filter((x) => x !== f && x.file === f.file && x.unit === f.unit),
+  ];
   const rel = [...new Set(near)].slice(0, 10);
   const messages: Msg[] = [
     { role: 'system', content: RULES },
-    { role: 'user', content: `Fact to explain:\n${factLine(f)}\n\nOther Lightbox facts from the same topic or page:\n${rel.map(factLine).join('\n') || '(none)'}\n\n` +
-      `Explain fact [${f.id}] to a candidate revising for the exam, in under 160 words, in exactly this shape:
+    {
+      role: 'user',
+      content:
+        `Fact to explain:\n${factLine(f)}\n\nOther Lightbox facts from the same topic or page:\n${rel.map(factLine).join('\n') || '(none)'}\n\n` +
+        `Explain fact [${f.id}] to a candidate revising for the exam, in under 160 words, in exactly this shape:
 **Why it matters:** one or two sentences.
 **How it is examined:** one or two sentences on how MCQs or TOACS stations test it.
 **Memory hook:** one short mnemonic or picture to remember it.
-**Related:** up to three ids of the other facts above worth revising with it, each in square brackets, or "none".` },
+**Related:** up to three ids of the other facts above worth revising with it, each in square brackets, or "none".`,
+    },
   ];
   // Thinking tokens share max_tokens on the Go gateway, so the ceilings leave room for the reasoning pass.
-  const r = yield* callModel({ kind: 'explain', userId: uid, session: `lightbox-u${uid}-explain`, messages, stream: true, maxTokens: 1400, temperature: 0.2, fresh, signal });
+  const r = yield* callModel({
+    kind: 'explain',
+    userId: uid,
+    session: `lightbox-u${uid}-explain`,
+    messages,
+    stream: true,
+    maxTokens: 1400,
+    temperature: 0.2,
+    fresh,
+    signal,
+  });
   const cites = citeInfo(citeIds(r.text, [f.id, ...rel.map((x) => x.id)]));
   return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
 }
 
 // ---- dispute summaries: only the item's recorded fields ----
 const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
-const lines = (rows: [string, string | undefined][]) => rows.filter(([, v]) => v && v.trim()).map(([k, v]) => `${k}: ${v!.trim()}`).join('\n');
+const lines = (rows: [string, string | undefined][]) =>
+  rows
+    .filter(([, v]) => v && v.trim())
+    .map(([k, v]) => `${k}: ${v!.trim()}`)
+    .join('\n');
 export function disputeRecord(type: unknown, id: unknown): string | null {
   if (typeof id !== 'string') return null;
   if (type === 'mcq') {
     const m = mcqById.get(id);
     if (!m || !['DISPUTED', 'KEY WRONG'].includes(m.verdict)) return null;
-    return lines([['Question', m.stem], ['Options', Object.entries(m.options).map(([k, v]) => `${k}) ${v}`).join('; ')], ['Answer key in the paper', m.key],
-      ['Key evidence', m.keyEvidence], ['Lightbox blind answer', m.myAnswer && `${m.myAnswer}${m.confidence ? ` (${m.confidence} confidence)` : ''}`],
-      ['Reason for the blind answer', m.reason], ['Verdict', m.verdict], ['Evidence', m.evidence], ['Reviewer note', m.note]]);
+    return lines([
+      ['Question', m.stem],
+      [
+        'Options',
+        Object.entries(m.options)
+          .map(([k, v]) => `${k}) ${v}`)
+          .join('; '),
+      ],
+      ['Answer key in the paper', m.key],
+      ['Key evidence', m.keyEvidence],
+      ['Lightbox blind answer', m.myAnswer && `${m.myAnswer}${m.confidence ? ` (${m.confidence} confidence)` : ''}`],
+      ['Reason for the blind answer', m.reason],
+      ['Verdict', m.verdict],
+      ['Evidence', m.evidence],
+      ['Reviewer note', m.note],
+    ]);
   }
   if (type === 'fact') {
     const f = factById.get(id);
     if (!f || !(f.status === 'disputed' || f.paperDiffers || isEditionClash(f))) return null;
-    return lines([['Fact', f.fact], ['Status', f.status], ['Source text', f.sourceText], ['Reviewer note', f.note], ['The paper printed', f.paperDiffers], ['Edition', f.edition]]);
+    return lines([
+      ['Fact', f.fact],
+      ['Status', f.status],
+      ['Source text', f.sourceText],
+      ['Reviewer note', f.note],
+      ['The paper printed', f.paperDiffers],
+      ['Edition', f.edition],
+    ]);
   }
   return null;
 }
@@ -341,84 +585,205 @@ In under 150 words, in exactly this shape:
 **For the exam:** only what the record itself advises; if it advises nothing, write "The record gives no advice."
 Plain text only, no headings or links.`;
 
-export async function* summariseDispute(uid: number, type: unknown, id: unknown, signal?: AbortSignal): AsyncGenerator<string, { cached: boolean; quota: Quota }> {
+export async function* summariseDispute(
+  uid: number,
+  type: unknown,
+  id: unknown,
+  signal?: AbortSignal,
+): AsyncGenerator<string, { cached: boolean; quota: Quota }> {
   const record = disputeRecord(type, id);
   if (!record) throw new AiError(404, 'That item has no recorded dispute.');
-  const r = yield* callModel({ kind: 'dispute', userId: uid, session: `lightbox-u${uid}-dispute`, stream: true, maxTokens: 1200, temperature: 0.1, signal,
-    messages: [{ role: 'system', content: DISPUTE }, { role: 'user', content: `Record:\n${record}` }] });
+  const r = yield* callModel({
+    kind: 'dispute',
+    userId: uid,
+    session: `lightbox-u${uid}-dispute`,
+    stream: true,
+    maxTokens: 1200,
+    temperature: 0.1,
+    signal,
+    messages: [
+      { role: 'system', content: DISPUTE },
+      { role: 'user', content: `Record:\n${record}` },
+    ],
+  });
   return { cached: r.cached, quota: r.quota };
 }
 
 // ---- explain my mistake: why the key is right and why the chosen option tempts ----
 /** Facts from the paper page the question was printed on. */
-export const mcqPageFacts = (m: { file: string; unit: number }) => facts.filter((f) => f.unit === m.unit && m.file.startsWith(mcqStem(f.file) + '__u'));
+export const mcqPageFacts = (m: { file: string; unit: number }) =>
+  facts.filter((f) => f.unit === m.unit && m.file.startsWith(mcqStem(f.file) + '__u'));
 
-export async function* explainMistake(uid: number, qid: string, choice: string, fresh = false, signal?: AbortSignal): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+export async function* explainMistake(
+  uid: number,
+  qid: string,
+  choice: string,
+  fresh = false,
+  signal?: AbortSignal,
+): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
   const m = mcqById.get(qid);
   if (!m || !m.key || !Object.hasOwn(m.options, m.key)) throw new AiError(404, 'That question has no answer key.');
-  if (!Object.hasOwn(m.options, choice) || choice === m.key) throw new AiError(400, 'Pick the option you chose, not the key.');
+  if (!Object.hasOwn(m.options, choice) || choice === m.key)
+    throw new AiError(400, 'Pick the option you chose, not the key.');
   const page = mcqPageFacts(m);
   const near = [...new Set([...page, ...retrieve(`${m.stem} ${m.options[m.key]}`, 6)])].slice(0, 12);
-  const record = lines([['Question', m.stem], ['Options', Object.entries(m.options).map(([k, v]) => `${k}) ${v}`).join('; ')], ['Answer key', `${m.key}) ${m.options[m.key]}`],
-    ['Student chose', `${choice}) ${m.options[choice]}`], ['Key evidence', m.keyEvidence], ['Reviewer note', m.note]]);
+  const record = lines([
+    ['Question', m.stem],
+    [
+      'Options',
+      Object.entries(m.options)
+        .map(([k, v]) => `${k}) ${v}`)
+        .join('; '),
+    ],
+    ['Answer key', `${m.key}) ${m.options[m.key]}`],
+    ['Student chose', `${choice}) ${m.options[choice]}`],
+    ['Key evidence', m.keyEvidence],
+    ['Reviewer note', m.note],
+  ]);
   const messages: Msg[] = [
     { role: 'system', content: RULES },
-    { role: 'user', content: `${record}\n\nLightbox facts that may help:\n${near.map(factLine).join('\n') || '(none)'}\n\n` +
-      `A candidate chose ${choice} but the key is ${m.key}. In under 150 words, in exactly this shape:
+    {
+      role: 'user',
+      content:
+        `${record}\n\nLightbox facts that may help:\n${near.map(factLine).join('\n') || '(none)'}\n\n` +
+        `A candidate chose ${choice} but the key is ${m.key}. In under 150 words, in exactly this shape:
 **Why ${m.key} is right:** one or two sentences, citing facts.
 **Why ${choice} is tempting:** one sentence on the trap, then why it does not fit this stem.
 **Remember:** one short line or mnemonic that separates the two.
-Use only the record and the facts. If they do not explain it, say "Not covered in Lightbox notes yet." for that part instead of guessing.` },
+Use only the record and the facts. If they do not explain it, say "Not covered in Lightbox notes yet." for that part instead of guessing.`,
+    },
   ];
-  const r = yield* callModel({ kind: 'mistake', userId: uid, session: `lightbox-u${uid}-mistake`, messages, stream: true, maxTokens: 1400, temperature: 0.2, fresh, signal });
-  const cites = citeInfo(citeIds(r.text, near.map((x) => x.id)));
+  const r = yield* callModel({
+    kind: 'mistake',
+    userId: uid,
+    session: `lightbox-u${uid}-mistake`,
+    messages,
+    stream: true,
+    maxTokens: 1400,
+    temperature: 0.2,
+    fresh,
+    signal,
+  });
+  const cites = citeInfo(
+    citeIds(
+      r.text,
+      near.map((x) => x.id),
+    ),
+  );
   return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
 }
 
 // ---- tutor chats ----
 export const CHAT = { title: 80, text: 2000, chats: 200, messages: 200 };
-export interface Chat { id: number; title: string; context: string | null; createdAt: number; updatedAt: number }
-export interface ChatMessage { id: number; role: 'user' | 'assistant'; content: string; cites: Cite[]; at: number; grounded?: Grounded; vote?: -1 | 1 }
+export interface Chat {
+  id: number;
+  title: string;
+  context: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface ChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  cites: Cite[];
+  at: number;
+  grounded?: Grounded;
+  vote?: -1 | 1;
+}
 const CHAT_COLS = 'id, title, context, created_at createdAt, updated_at updatedAt';
-export const listChats = (uid: number) => db.prepare(`SELECT ${CHAT_COLS} FROM ai_chats WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ${CHAT.chats}`).all(uid) as Chat[];
-export const getChat = (uid: number, id: number) => db.prepare(`SELECT ${CHAT_COLS} FROM ai_chats WHERE id = ? AND user_id = ?`).get(id, uid) as Chat | undefined;
-export const chatTopic = (c: Pick<Chat, 'context'>) => (c.context?.startsWith('topic:') ? topicBySlug.get(c.context.slice(6)) : undefined);
+export const listChats = (uid: number) =>
+  db
+    .prepare(
+      `SELECT ${CHAT_COLS} FROM ai_chats WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ${CHAT.chats}`,
+    )
+    .all(uid) as Chat[];
+export const getChat = (uid: number, id: number) =>
+  db.prepare(`SELECT ${CHAT_COLS} FROM ai_chats WHERE id = ? AND user_id = ?`).get(id, uid) as Chat | undefined;
+export const chatTopic = (c: Pick<Chat, 'context'>) =>
+  c.context?.startsWith('topic:') ? topicBySlug.get(c.context.slice(6)) : undefined;
 
 export function createChat(uid: number, title: unknown, topic: unknown) {
-  const t = topic === undefined || topic === null || topic === '' ? null : typeof topic === 'string' ? topicBySlug.get(topic) : undefined;
+  const t =
+    topic === undefined || topic === null || topic === ''
+      ? null
+      : typeof topic === 'string'
+        ? topicBySlug.get(topic)
+        : undefined;
   if (t === undefined) return { error: 'Unknown topic.' } as const;
-  const name = title === undefined || title === '' ? (t?.title ?? 'New chat') : text(typeof title === 'string' ? title.trim().slice(0, CHAT.title) : title, CHAT.title);
+  const name =
+    title === undefined || title === ''
+      ? (t?.title ?? 'New chat')
+      : text(typeof title === 'string' ? title.trim().slice(0, CHAT.title) : title, CHAT.title);
   if (!name) return { error: 'Chat titles can be up to 80 characters.' } as const;
-  if ((db.prepare('SELECT COUNT(*) n FROM ai_chats WHERE user_id = ?').get(uid) as { n: number }).n >= CHAT.chats) return { error: 'You have 200 chats. Delete some old ones first.' } as const;
+  if ((db.prepare('SELECT COUNT(*) n FROM ai_chats WHERE user_id = ?').get(uid) as { n: number }).n >= CHAT.chats)
+    return { error: 'You have 200 chats. Delete some old ones first.' } as const;
   const ts = now();
-  return { id: Number(db.prepare('INSERT INTO ai_chats (user_id, title, context, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(uid, name, t ? `topic:${t.slug}` : null, ts, ts).lastInsertRowid) } as const;
+  return {
+    id: Number(
+      db
+        .prepare('INSERT INTO ai_chats (user_id, title, context, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+        .run(uid, name, t ? `topic:${t.slug}` : null, ts, ts).lastInsertRowid,
+    ),
+  } as const;
 }
 export function renameChat(uid: number, id: number, title: unknown) {
   const name = text(title, CHAT.title);
-  return !!name && db.prepare('UPDATE ai_chats SET title = ? WHERE id = ? AND user_id = ?').run(name, id, uid).changes > 0;
+  return (
+    !!name && db.prepare('UPDATE ai_chats SET title = ? WHERE id = ? AND user_id = ?').run(name, id, uid).changes > 0
+  );
 }
-export const deleteChat = (uid: number, id: number) => db.prepare('DELETE FROM ai_chats WHERE id = ? AND user_id = ?').run(id, uid).changes > 0;
-const parseIds = (s: string) => { try { const a = JSON.parse(s); return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } };
+export const deleteChat = (uid: number, id: number) =>
+  db.prepare('DELETE FROM ai_chats WHERE id = ? AND user_id = ?').run(id, uid).changes > 0;
+const parseIds = (s: string) => {
+  try {
+    const a = JSON.parse(s);
+    return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
 export function chatMessages(uid: number, id: number): ChatMessage[] | null {
   if (!getChat(uid, id)) return null;
-  return (db.prepare(`SELECT m.id, m.role, m.content, m.cites, m.created_at at, f.vote FROM ai_messages m
+  return (
+    db
+      .prepare(
+        `SELECT m.id, m.role, m.content, m.cites, m.created_at at, f.vote FROM ai_messages m
       LEFT JOIN ai_feedback f ON f.user_id = ? AND f.kind = 'tutor' AND f.ref = CAST(m.id AS TEXT)
-      WHERE m.chat_id = ? ORDER BY m.id`).all(uid, id) as { id: number; role: 'user' | 'assistant'; content: string; cites: string; at: number; vote: -1 | 1 | null }[])
-    .map(({ vote, ...m }) => {
-      const cites = citeInfo(parseIds(m.cites));
-      return m.role === 'assistant' ? { ...m, cites, grounded: grounding(m.content, cites.length), ...(vote ? { vote } : {}) } : { ...m, cites };
-    });
+      WHERE m.chat_id = ? ORDER BY m.id`,
+      )
+      .all(uid, id) as {
+      id: number;
+      role: 'user' | 'assistant';
+      content: string;
+      cites: string;
+      at: number;
+      vote: -1 | 1 | null;
+    }[]
+  ).map(({ vote, ...m }) => {
+    const cites = citeInfo(parseIds(m.cites));
+    return m.role === 'assistant'
+      ? { ...m, cites, grounded: grounding(m.content, cites.length), ...(vote ? { vote } : {}) }
+      : { ...m, cites };
+  });
 }
 
 // A short question, or one that starts like a follow-up, keeps the facts the last answer cited in view.
-const FOLLOW_UP = /^(and|but|so|then|also|why|how|what about|what if|what else|and if|is it|is that|does it|does that|it|this|that|they|these|those|more|explain|elaborate|example|give|tell me more)\b/i;
+const FOLLOW_UP =
+  /^(and|but|so|then|also|why|how|what about|what if|what else|and if|is it|is that|does it|does that|it|this|that|they|these|those|more|explain|elaborate|example|give|tell me more)\b/i;
 
 /** Streams the tutor's answer to a new question, or answers the last question again (`retry`). Saves both turns; a stopped answer keeps what was shown. */
-export async function* tutorReply(uid: number, chatId: number, input: { text?: unknown; retry?: unknown }, signal?: AbortSignal): AsyncGenerator<string, { id: number; cites: Cite[]; quota: Quota; grounded: Grounded }> {
+export async function* tutorReply(
+  uid: number,
+  chatId: number,
+  input: { text?: unknown; retry?: unknown },
+  signal?: AbortSignal,
+): AsyncGenerator<string, { id: number; cites: Cite[]; quota: Quota; grounded: Grounded }> {
   const chat = getChat(uid, chatId);
   if (!chat) throw new AiError(404, 'Chat not found.');
   // The question is saved before any AI check, so { retry: true } can always answer it later (after a cap, outage or stop).
-  const last = db.prepare('SELECT id, role FROM ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(chatId) as { id: number; role: string } | undefined;
+  const last = db.prepare('SELECT id, role FROM ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(chatId) as
+    { id: number; role: string } | undefined;
   let stale = 0; // a retried answer is replaced only once a new one is saved, so a cap or outage cannot lose it
   if (input.retry === true) {
     if (!last) throw new AiError(400, 'There is nothing to answer yet.');
@@ -426,43 +791,104 @@ export async function* tutorReply(uid: number, chatId: number, input: { text?: u
   } else {
     const q = text(input.text, CHAT.text);
     if (!q) throw new AiError(400, `Write a question of up to ${CHAT.text} characters.`);
-    if ((db.prepare('SELECT COUNT(*) n FROM ai_messages WHERE chat_id = ?').get(chatId) as { n: number }).n >= CHAT.messages) throw new AiError(400, 'This chat is full. Start a new one.');
-    db.prepare("INSERT INTO ai_messages (chat_id, role, content, created_at) VALUES (?, 'user', ?, ?)").run(chatId, q, now());
+    if (
+      (db.prepare('SELECT COUNT(*) n FROM ai_messages WHERE chat_id = ?').get(chatId) as { n: number }).n >=
+      CHAT.messages
+    )
+      throw new AiError(400, 'This chat is full. Start a new one.');
+    db.prepare("INSERT INTO ai_messages (chat_id, role, content, created_at) VALUES (?, 'user', ?, ?)").run(
+      chatId,
+      q,
+      now(),
+    );
   }
-  const turns = (db.prepare('SELECT role, content FROM ai_messages WHERE chat_id = ? AND id != ? ORDER BY id DESC LIMIT ?').all(chatId, stale, AI.history + 1) as Msg[]).reverse();
+  const turns = (
+    db
+      .prepare('SELECT role, content FROM ai_messages WHERE chat_id = ? AND id != ? ORDER BY id DESC LIMIT ?')
+      .all(chatId, stale, AI.history + 1) as Msg[]
+  ).reverse();
   const question = turns.pop();
   if (question?.role !== 'user') throw new AiError(400, 'There is nothing to answer yet.');
   const topic = chatTopic(chat);
   const prev = [...turns].reverse().find((m) => m.role === 'user')?.content ?? '';
   // Fact ids named in the question (the "Ask AI" button on a highlight adds them) are pinned first, with their source page.
-  const pinned = [...new Set(question.content.match(ID_RE) ?? [])].map((id) => factById.get(id)).filter((f): f is Fact => !!f).slice(0, 3);
+  const pinned = [...new Set(question.content.match(ID_RE) ?? [])]
+    .map((id) => factById.get(id))
+    .filter((f): f is Fact => !!f)
+    .slice(0, 3);
   const pool = new Map<string, Fact>();
   for (const f of pinned) pool.set(f.id, f);
-  for (const f of pinned) for (const x of facts) if (x.file === f.file && x.unit === f.unit && pool.size < 8) pool.set(x.id, x);
+  for (const f of pinned)
+    for (const x of facts) if (x.file === f.file && x.unit === f.unit && pool.size < 8) pool.set(x.id, x);
   const ask = question.content.trim();
   if (ask.length < 60 || FOLLOW_UP.test(ask)) {
-    const before = db.prepare("SELECT cites FROM ai_messages WHERE chat_id = ? AND role = 'assistant' AND id != ? ORDER BY id DESC LIMIT 1").get(chatId, stale) as { cites: string | null } | undefined;
-    for (const id of parseIds(before?.cites ?? '[]').slice(0, 4)) { const f = factById.get(id); if (f && pool.size < 12) pool.set(f.id, f); }
+    const before = db
+      .prepare(
+        "SELECT cites FROM ai_messages WHERE chat_id = ? AND role = 'assistant' AND id != ? ORDER BY id DESC LIMIT 1",
+      )
+      .get(chatId, stale) as { cites: string | null } | undefined;
+    for (const id of parseIds(before?.cites ?? '[]').slice(0, 4)) {
+      const f = factById.get(id);
+      if (f && pool.size < 12) pool.set(f.id, f);
+    }
   }
   for (const f of topic ? topicFacts(topic).slice(0, 14) : []) if (pool.size < 22) pool.set(f.id, f);
   for (const f of retrieve(`${question.content} ${prev}`, AI.k)) if (pool.size < 22) pool.set(f.id, f);
-  const line = (f: Fact) => factLine(f) + (pinned.includes(f) ? `\n  Source: ${f.file} p${f.unit}${f.sources.length ? `; ${f.sources.join('; ')}` : ''}` : '');
+  const line = (f: Fact) =>
+    factLine(f) +
+    (pinned.includes(f)
+      ? `\n  Source: ${f.file} p${f.unit}${f.sources.length ? `; ${f.sources.join('; ')}` : ''}`
+      : '');
   const messages: Msg[] = [
-    { role: 'system', content: RULES + (topic ? `\nThis chat is about the Lightbox topic "${topic.title}".` : '') + (pinned.length ? `\nThe student selected ${pinned.map((f) => `[${f.id}]`).join(', ')} in their notes: answer about that passage first and use the other facts only as support.` : '') },
+    {
+      role: 'system',
+      content:
+        RULES +
+        (topic ? `\nThis chat is about the Lightbox topic "${topic.title}".` : '') +
+        (pinned.length
+          ? `\nThe student selected ${pinned.map((f) => `[${f.id}]`).join(', ')} in their notes: answer about that passage first and use the other facts only as support.`
+          : ''),
+    },
     ...turns,
-    { role: 'user', content: `Lightbox facts for this question:\n${[...pool.values()].map(line).join('\n') || '(none found)'}\n\nQuestion: ${question.content}` },
+    {
+      role: 'user',
+      content: `Lightbox facts for this question:\n${[...pool.values()].map(line).join('\n') || '(none found)'}\n\nQuestion: ${question.content}`,
+    },
   ];
   const save = (body: string) => {
     const ids = citeIds(body, pool.keys());
     if (stale) db.prepare('DELETE FROM ai_messages WHERE id = ?').run(stale);
     db.prepare('UPDATE ai_chats SET updated_at = ? WHERE id = ?').run(now(), chatId);
-    return { id: Number(db.prepare("INSERT INTO ai_messages (chat_id, role, content, cites, created_at) VALUES (?, 'assistant', ?, ?, ?)").run(chatId, body, JSON.stringify(ids), now()).lastInsertRowid), cites: citeInfo(ids) };
+    return {
+      id: Number(
+        db
+          .prepare(
+            "INSERT INTO ai_messages (chat_id, role, content, cites, created_at) VALUES (?, 'assistant', ?, ?, ?)",
+          )
+          .run(chatId, body, JSON.stringify(ids), now()).lastInsertRowid,
+      ),
+      cites: citeInfo(ids),
+    };
   };
-  const it = callModel({ kind: 'tutor', userId: uid, session: `lightbox-u${uid}-c${chatId}`, messages, stream: true, maxTokens: 2600, temperature: 0.3, signal });
-  let answer = '', saved = false;
+  const it = callModel({
+    kind: 'tutor',
+    userId: uid,
+    session: `lightbox-u${uid}-c${chatId}`,
+    messages,
+    stream: true,
+    maxTokens: 2600,
+    temperature: 0.3,
+    signal,
+  });
+  let answer = '',
+    saved = false;
   try {
     let r = await it.next();
-    while (!r.done) { answer += r.value; yield r.value; r = await it.next(); }
+    while (!r.done) {
+      answer += r.value;
+      yield r.value;
+      r = await it.next();
+    }
     saved = true;
     const s = save(answer);
     return { ...s, quota: r.value.quota, grounded: markEvent(r.value.event, answer, s.cites.length) };
@@ -475,17 +901,26 @@ export async function* tutorReply(uid: number, chatId: number, input: { text?: u
 // ---- topic aids: a recap, memory hooks and exam angles per topic, made once and shared with the class ----
 export type AidKind = 'recap' | 'mnemonic' | 'examined';
 export const AIDS: Record<AidKind, { label: string; ask: string }> = {
-  recap: { label: '60-second recap', ask: `A 60-second recap of this topic for last-minute revision, under 170 words:
+  recap: {
+    label: '60-second recap',
+    ask: `A 60-second recap of this topic for last-minute revision, under 170 words:
 - 5 to 7 "- " bullets with the most examinable points, each citing ids in square brackets.
-Then **One-liner:** a single sentence that sums the topic up.` },
-  mnemonic: { label: 'Memory hooks', ask: `Up to 4 memory hooks for the facts in this topic that are hardest to remember, under 150 words.
+Then **One-liner:** a single sentence that sums the topic up.`,
+  },
+  mnemonic: {
+    label: 'Memory hooks',
+    ask: `Up to 4 memory hooks for the facts in this topic that are hardest to remember, under 150 words.
 Each as a "- " bullet: **the hook** (a mnemonic, picture or contrast), then what it encodes, citing ids in square brackets.
-Only encode facts given above; do not invent a mnemonic for anything they do not say.` },
-  examined: { label: 'How it is examined', ask: `How this topic is likely to be examined in FCPS-II, under 180 words, in exactly this shape:
+Only encode facts given above; do not invent a mnemonic for anything they do not say.`,
+  },
+  examined: {
+    label: 'How it is examined',
+    ask: `How this topic is likely to be examined in FCPS-II, under 180 words, in exactly this shape:
 **MCQ angles:** 2 to 4 "- " bullets on what a stem would test and the trap in it, citing ids.
 **TOACS:** 1 to 3 "- " bullets on what an image station would show and the answer expected, citing ids.
 **Common traps:** 1 or 2 "- " bullets.
-Do not claim particular past papers or how often anything was asked.` },
+Do not claim particular past papers or how often anything was asked.`,
+  },
 };
 export const isAidKind = (k: unknown): k is AidKind => typeof k === 'string' && Object.hasOwn(AIDS, k);
 
@@ -496,7 +931,10 @@ function aidPrompt(slug: string, kind: AidKind) {
   if (!fs.length) throw new AiError(400, 'This topic has no facts yet.');
   const messages: Msg[] = [
     { role: 'system', content: RULES },
-    { role: 'user', content: `Lightbox topic: ${t.title}${t.oneLiner ? ` (${t.oneLiner})` : ''}\nIts facts:\n${fs.map(factLine).join('\n')}\n\n${AIDS[kind].ask}` },
+    {
+      role: 'user',
+      content: `Lightbox topic: ${t.title}${t.oneLiner ? ` (${t.oneLiner})` : ''}\nIts facts:\n${fs.map(factLine).join('\n')}\n\n${AIDS[kind].ask}`,
+    },
   ];
   return { messages, ids: fs.map((f) => f.id) };
 }
@@ -505,16 +943,35 @@ function aidPrompt(slug: string, kind: AidKind) {
 export function cachedAid(slug: string, kind: AidKind): { text: string; cites: Cite[]; grounded: Grounded } | null {
   try {
     const p = aidPrompt(slug, kind);
-    const hit = db.prepare('SELECT body FROM ai_cache WHERE key = ?').get(cacheKey('aid', p.messages)) as { body: string } | undefined;
+    const hit = db.prepare('SELECT body FROM ai_cache WHERE key = ?').get(cacheKey('aid', p.messages)) as
+      { body: string } | undefined;
     if (!hit) return null;
     const cites = citeInfo(citeIds(hit.body, p.ids));
     return { text: hit.body, cites, grounded: grounding(hit.body, cites.length) };
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
-export async function* topicAid(uid: number, slug: string, kind: AidKind, fresh = false, signal?: AbortSignal): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+export async function* topicAid(
+  uid: number,
+  slug: string,
+  kind: AidKind,
+  fresh = false,
+  signal?: AbortSignal,
+): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
   const p = aidPrompt(slug, kind);
-  const r = yield* callModel({ kind: 'aid', userId: uid, session: `lightbox-u${uid}-aid`, messages: p.messages, stream: true, maxTokens: 1600, temperature: 0.3, fresh, signal });
+  const r = yield* callModel({
+    kind: 'aid',
+    userId: uid,
+    session: `lightbox-u${uid}-aid`,
+    messages: p.messages,
+    stream: true,
+    maxTokens: 1600,
+    temperature: 0.3,
+    fresh,
+    signal,
+  });
   const cites = citeInfo(citeIds(r.text, p.ids));
   return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
 }
@@ -522,29 +979,64 @@ export async function* topicAid(uid: number, slug: string, kind: AidKind, fresh 
 // ---- TOACS coach: compares a student's private answer with the station's facts and suggests a grade ----
 export type CoachGrade = 'got' | 'partial' | 'missed';
 export const COACH_TEXT = 1500;
-const GRADE_WORDS: [RegExp, CoachGrade][] = [[/partly|partial/i, 'partial'], [/missed|not yet/i, 'missed'], [/got it|got/i, 'got']];
+const GRADE_WORDS: [RegExp, CoachGrade][] = [
+  [/partly|partial/i, 'partial'],
+  [/missed|not yet/i, 'missed'],
+  [/got it|got/i, 'got'],
+];
 /** The grade named on the "Suggested grade:" line, if any. */
 export const coachGrade = (answer: string): CoachGrade | null => {
   const line = answer.match(/suggested grade:?\**\s*:?\s*([^\n]*)/i)?.[1] ?? '';
   return GRADE_WORDS.find(([re]) => re.test(line))?.[1] ?? null;
 };
 
-export async function* coachAnswer(uid: number, station: { caption: string; facts: { id: string }[] }, answer: unknown, signal?: AbortSignal): AsyncGenerator<string, { cites: Cite[]; quota: Quota; grounded: Grounded; grade: CoachGrade | null }> {
+export async function* coachAnswer(
+  uid: number,
+  station: { caption: string; facts: { id: string }[] },
+  answer: unknown,
+  signal?: AbortSignal,
+): AsyncGenerator<string, { cites: Cite[]; quota: Quota; grounded: Grounded; grade: CoachGrade | null }> {
   const a = text(answer, COACH_TEXT);
   if (!a || a.length < 3) throw new AiError(400, `Write your answer first (up to ${COACH_TEXT} characters).`);
-  const fs = station.facts.map((f) => factById.get(f.id)).filter((f): f is Fact => !!f).slice(0, 12);
+  const fs = station.facts
+    .map((f) => factById.get(f.id))
+    .filter((f): f is Fact => !!f)
+    .slice(0, 12);
   if (!fs.length) throw new AiError(400, 'This station has no facts to check your answer against.');
   const messages: Msg[] = [
-    { role: 'system', content: RULES + '\nYou are marking a TOACS image station. Judge the answer only against the facts given; be fair to wording that means the same thing.' },
-    { role: 'user', content: `Station caption: ${station.caption}\nFacts for this image:\n${fs.map(factLine).join('\n')}\n\nThe candidate wrote:\n"""${a}"""\n\n` +
-      `Mark it in under 140 words, in exactly this shape:
+    {
+      role: 'system',
+      content:
+        RULES +
+        '\nYou are marking a TOACS image station. Judge the answer only against the facts given; be fair to wording that means the same thing.',
+    },
+    {
+      role: 'user',
+      content:
+        `Station caption: ${station.caption}\nFacts for this image:\n${fs.map(factLine).join('\n')}\n\nThe candidate wrote:\n"""${a}"""\n\n` +
+        `Mark it in under 140 words, in exactly this shape:
 **Suggested grade:** Got it, Partly or Missed.
 **You got:** what they said that matches the facts, citing ids, or "Nothing yet."
 **You missed:** the key points from the facts they left out or got wrong, citing ids, or "Nothing important."
-**Tip:** one short line on how to answer this kind of station.` },
+**Tip:** one short line on how to answer this kind of station.`,
+    },
   ];
-  const r = yield* callModel({ kind: 'coach', userId: uid, session: `lightbox-u${uid}-coach`, messages, stream: true, maxTokens: 1400, temperature: 0.1, signal });
-  const cites = citeInfo(citeIds(r.text, fs.map((f) => f.id)));
+  const r = yield* callModel({
+    kind: 'coach',
+    userId: uid,
+    session: `lightbox-u${uid}-coach`,
+    messages,
+    stream: true,
+    maxTokens: 1400,
+    temperature: 0.1,
+    signal,
+  });
+  const cites = citeInfo(
+    citeIds(
+      r.text,
+      fs.map((f) => f.id),
+    ),
+  );
   return { cites, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length), grade: coachGrade(r.text) };
 }
 
@@ -552,28 +1044,55 @@ export async function* coachAnswer(uid: number, station: { caption: string; fact
 export const FEEDBACK_KINDS = ['tutor', 'explain', 'mistake', 'aid', 'coach'] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 const refOk: Record<FeedbackKind, (uid: number, ref: string) => boolean> = {
-  tutor: (uid, ref) => /^\d+$/.test(ref) && !!db.prepare("SELECT 1 FROM ai_messages m JOIN ai_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND c.user_id = ?").get(Number(ref), uid),
+  tutor: (uid, ref) =>
+    /^\d+$/.test(ref) &&
+    !!db
+      .prepare(
+        "SELECT 1 FROM ai_messages m JOIN ai_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND c.user_id = ?",
+      )
+      .get(Number(ref), uid),
   explain: (_, ref) => factById.has(ref),
-  mistake: (_, ref) => { const [q, c] = ref.split(':'); return !!mcqById.get(q) && Object.hasOwn(mcqById.get(q)!.options, c ?? ''); },
-  aid: (_, ref) => { const [s, k] = ref.split(':'); return topicBySlug.has(s) && isAidKind(k); },
+  mistake: (_, ref) => {
+    const [q, c] = ref.split(':');
+    return !!mcqById.get(q) && Object.hasOwn(mcqById.get(q)!.options, c ?? '');
+  },
+  aid: (_, ref) => {
+    const [s, k] = ref.split(':');
+    return topicBySlug.has(s) && isAidKind(k);
+  },
   coach: (_, ref) => /^\d+:.{1,150}$/.test(ref),
 };
 export function setFeedback(uid: number, kind: unknown, ref: unknown, vote: unknown): string | null {
   if (typeof kind !== 'string' || !(FEEDBACK_KINDS as readonly string[]).includes(kind)) return 'Unknown kind.';
-  if (typeof ref !== 'string' || !ref || ref.length > 160 || !refOk[kind as FeedbackKind](uid, ref)) return 'Unknown answer.';
-  if (vote === 0) { db.prepare('DELETE FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').run(uid, kind, ref); return null; }
+  if (typeof ref !== 'string' || !ref || ref.length > 160 || !refOk[kind as FeedbackKind](uid, ref))
+    return 'Unknown answer.';
+  if (vote === 0) {
+    db.prepare('DELETE FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').run(uid, kind, ref);
+    return null;
+  }
   if (vote !== 1 && vote !== -1) return 'Vote must be 1, -1 or 0.';
-  db.prepare('INSERT INTO ai_feedback (user_id, kind, ref, vote, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, kind, ref) DO UPDATE SET vote = excluded.vote, created_at = excluded.created_at')
-    .run(uid, kind, ref, vote, now());
+  db.prepare(
+    'INSERT INTO ai_feedback (user_id, kind, ref, vote, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, kind, ref) DO UPDATE SET vote = excluded.vote, created_at = excluded.created_at',
+  ).run(uid, kind, ref, vote, now());
   return null;
 }
 export const myVote = (uid: number, kind: FeedbackKind, ref: string) =>
-  ((db.prepare('SELECT vote FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').get(uid, kind, ref) as { vote: -1 | 1 } | undefined)?.vote ?? 0);
+  (
+    db.prepare('SELECT vote FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').get(uid, kind, ref) as
+      { vote: -1 | 1 } | undefined
+  )?.vote ?? 0;
 
 // ---- generated MCQs ----
-export interface GenMcq { stem: string; options: Record<string, string>; key: string; explanation: string; fact_ids: string[] }
+export interface GenMcq {
+  stem: string;
+  options: Record<string, string>;
+  key: string;
+  explanation: string;
+  fact_ids: string[];
+}
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
-const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '');
+const clean = (v: unknown) =>
+  typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '';
 
 /** One generated question, repaired where the intent is clear (array options, "A) " prefixes, key given as text,
  *  ids only in the explanation), else null. Ids must be among the facts the model was given. */
@@ -582,20 +1101,31 @@ export function validateMcq(raw: unknown, allowed: Set<string>): GenMcq | null {
   const r = raw as Record<string, unknown>;
   const stem = clean(r.stem ?? r.question);
   if (stem.length < 15 || stem.length > 700) return null;
-  const entries: [string, unknown][] = Array.isArray(r.options) ? r.options.map((v, i) => [LETTERS[i] ?? '?', v])
-    : r.options && typeof r.options === 'object' ? Object.entries(r.options).sort(([a], [b]) => a.localeCompare(b)) : [];
+  const entries: [string, unknown][] = Array.isArray(r.options)
+    ? r.options.map((v, i) => [LETTERS[i] ?? '?', v])
+    : r.options && typeof r.options === 'object'
+      ? Object.entries(r.options).sort(([a], [b]) => a.localeCompare(b))
+      : [];
   if (entries.length < 4 || entries.length > 5) return null;
-  const options: Record<string, string> = {}, relabel = new Map<string, string>();
+  const options: Record<string, string> = {},
+    relabel = new Map<string, string>();
   for (const [i, [k, v]] of entries.entries()) {
     const t = clean(v).replace(/^\(?[A-Ea-e][).:]\s+/, '');
     if (!t || t.length > 250 || /\b(all|none) of the above\b/i.test(t)) return null;
     options[LETTERS[i]] = t;
-    relabel.set(clean(k).toUpperCase().replace(/[^A-Z]/g, ''), LETTERS[i]);
+    relabel.set(
+      clean(k)
+        .toUpperCase()
+        .replace(/[^A-Z]/g, ''),
+      LETTERS[i],
+    );
   }
   if (new Set(Object.values(options).map((t) => t.toLowerCase())).size !== entries.length) return null;
   const k = clean(r.key ?? r.answer);
   const letter = k.toUpperCase().match(/^\(?([A-E])(?:$|[).:\s])/)?.[1];
-  const key = (letter && (relabel.get(letter) ?? letter)) || Object.keys(options).find((l) => options[l].toLowerCase() === k.replace(/^\(?[A-Ea-e][).:]\s+/, '').toLowerCase());
+  const key =
+    (letter && (relabel.get(letter) ?? letter)) ||
+    Object.keys(options).find((l) => options[l].toLowerCase() === k.replace(/^\(?[A-Ea-e][).:]\s+/, '').toLowerCase());
   if (!key || !(key in options)) return null;
   const explanation = clean(r.explanation ?? r.rationale);
   if (!explanation || explanation.length > 900) return null;
@@ -608,11 +1138,26 @@ export function validateMcq(raw: unknown, allowed: Set<string>): GenMcq | null {
 export function parseMcqs(answer: string, allowed: Set<string>) {
   const s = answer.replace(/```(?:json)?/gi, '').trim();
   let j: unknown = null;
-  for (const c of [s, s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1), s.slice(s.indexOf('['), s.lastIndexOf(']') + 1)]) {
-    try { j = JSON.parse(c); break; } catch {}
+  for (const c of [
+    s,
+    s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1),
+    s.slice(s.indexOf('['), s.lastIndexOf(']') + 1),
+  ]) {
+    try {
+      j = JSON.parse(c);
+      break;
+    } catch {}
   }
   const o = j as Record<string, unknown> | null;
-  const list: unknown[] = Array.isArray(j) ? j : Array.isArray(o?.mcqs) ? (o!.mcqs as unknown[]) : Array.isArray(o?.questions) ? (o!.questions as unknown[]) : o && typeof o === 'object' && 'stem' in o ? [o] : [];
+  const list: unknown[] = Array.isArray(j)
+    ? j
+    : Array.isArray(o?.mcqs)
+      ? (o!.mcqs as unknown[])
+      : Array.isArray(o?.questions)
+        ? (o!.questions as unknown[])
+        : o && typeof o === 'object' && 'stem' in o
+          ? [o]
+          : [];
   const items = list.map((x) => validateMcq(x, allowed)).filter((x): x is GenMcq => !!x);
   return { items, rejected: list.length - items.length };
 }
@@ -621,64 +1166,197 @@ export const MAX_PENDING = 30;
 export const MAX_PENDING_ADMIN = 150; // admins fill whole topics in bulk
 
 // Near-duplicate stems: the same content words, give or take a few, as a bank question or one already queued.
-const stemWords = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)));
-const overlap = (a: Set<string>, b: Set<string>) => { let i = 0; for (const w of a) if (b.has(w)) i++; return i / (a.size + b.size - i || 1); };
+const stemWords = (s: string) =>
+  new Set(
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 && !STOP.has(w)),
+  );
+const overlap = (a: Set<string>, b: Set<string>) => {
+  let i = 0;
+  for (const w of a) if (b.has(w)) i++;
+  return i / (a.size + b.size - i || 1);
+};
 let bankStems: Set<string>[] | undefined;
-export const isNearDuplicate = (stem: string, others: Set<string>[]) => { const w = stemWords(stem); return others.some((o) => overlap(w, o) > 0.8); };
+export const isNearDuplicate = (stem: string, others: Set<string>[]) => {
+  const w = stemWords(stem);
+  return others.some((o) => overlap(w, o) > 0.8);
+};
 
-export async function generateMcqs(uid: number, o: { topicSlug?: unknown; factIds?: unknown; n?: unknown }, signal?: AbortSignal) {
+export async function generateMcqs(
+  uid: number,
+  o: { topicSlug?: unknown; factIds?: unknown; n?: unknown },
+  signal?: AbortSignal,
+) {
   const n = o.n;
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 5) throw new AiError(400, 'Ask for 1 to 5 questions.');
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 5)
+    throw new AiError(400, 'Ask for 1 to 5 questions.');
   const t = typeof o.topicSlug === 'string' ? topicBySlug.get(o.topicSlug) : undefined;
   if (o.topicSlug !== undefined && !t) throw new AiError(400, 'Unknown topic.');
-  const ids = t ? topicFacts(t).map((f) => f.id) : Array.isArray(o.factIds) && o.factIds.length <= 40 ? o.factIds.filter((x): x is string => typeof x === 'string') : [];
-  const src = ids.map((id) => factById.get(id)).filter((f): f is Fact => !!f && f.status === 'verified').slice(0, 24);
+  const ids = t
+    ? topicFacts(t).map((f) => f.id)
+    : Array.isArray(o.factIds) && o.factIds.length <= 40
+      ? o.factIds.filter((x): x is string => typeof x === 'string')
+      : [];
+  const src = ids
+    .map((id) => factById.get(id))
+    .filter((f): f is Fact => !!f && f.status === 'verified')
+    .slice(0, 24);
   if (!src.length) throw new AiError(400, 'There are no verified facts here to write questions from.');
-  const admin = (db.prepare('SELECT role FROM users WHERE id = ?').get(uid) as { role: string } | undefined)?.role === 'admin';
+  const admin =
+    (db.prepare('SELECT role FROM users WHERE id = ?').get(uid) as { role: string } | undefined)?.role === 'admin';
   const max = admin ? MAX_PENDING_ADMIN : MAX_PENDING;
-  if ((db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE created_by = ? AND status = 'pending'").get(uid) as { n: number }).n >= max)
-    throw new AiError(429, `You have ${max} questions waiting for review. Generate more once an admin has reviewed them.`);
+  if (
+    (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE created_by = ? AND status = 'pending'").get(uid) as { n: number })
+      .n >= max
+  )
+    throw new AiError(
+      429,
+      `You have ${max} questions waiting for review. Generate more once an admin has reviewed them.`,
+    );
   const messages: Msg[] = [
-    { role: 'system', content: 'You write single-best-answer MCQs for the FCPS-II radiology exam. You reply with JSON only.' },
-    { role: 'user', content: `Verified Lightbox facts:\n${src.map(factLine).join('\n')}\n\n` +
-      `Write ${n} single-best-answer MCQ${n === 1 ? '' : 's'} using ONLY these facts.
+    {
+      role: 'system',
+      content: 'You write single-best-answer MCQs for the FCPS-II radiology exam. You reply with JSON only.',
+    },
+    {
+      role: 'user',
+      content:
+        `Verified Lightbox facts:\n${src.map(factLine).join('\n')}\n\n` +
+        `Write ${n} single-best-answer MCQ${n === 1 ? '' : 's'} using ONLY these facts.
 - Each question tests one or two facts; the key must be fully supported by them. No outside knowledge.
 - 4 or 5 options labelled A to E with one correct answer and plausible distractors. No "all of the above" or "none of the above".
 - explanation: one to three sentences on why the key is right, citing fact ids in square brackets.
 - fact_ids: the ids the question is based on.
 Reply with JSON only, no prose and no code fences, in this shape:
-{"mcqs":[{"stem":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"key":"B","explanation":"... [F-M-001]","fact_ids":["F-M-001"]}]}` },
+{"mcqs":[{"stem":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"key":"B","explanation":"... [F-M-001]","fact_ids":["F-M-001"]}]}`,
+    },
   ];
   let answer = '';
-  for await (const d of callModel({ kind: 'generate', userId: uid, session: `lightbox-u${uid}-generate`, messages, stream: true, maxTokens: 900 + n * 500, temperature: 0.5, signal })) answer += d;
+  for await (const d of callModel({
+    kind: 'generate',
+    userId: uid,
+    session: `lightbox-u${uid}-generate`,
+    messages,
+    stream: true,
+    maxTokens: 900 + n * 500,
+    temperature: 0.5,
+    signal,
+  }))
+    answer += d;
   const { items, rejected } = parseMcqs(answer, new Set(src.map((f) => f.id)));
-  const seen = [...(bankStems ??= mcqs.map((m) => stemWords(m.stem))),
-    ...(db.prepare("SELECT stem FROM ai_mcqs WHERE status != 'rejected'").all() as { stem: string }[]).map((r) => stemWords(r.stem))];
+  const seen = [
+    ...(bankStems ??= mcqs.map((m) => stemWords(m.stem))),
+    ...(db.prepare("SELECT stem FROM ai_mcqs WHERE status != 'rejected'").all() as { stem: string }[]).map((r) =>
+      stemWords(r.stem),
+    ),
+  ];
   const fresh: GenMcq[] = [];
-  for (const q of items) if (!isNearDuplicate(q.stem, seen)) { fresh.push(q); seen.push(stemWords(q.stem)); }
+  for (const q of items)
+    if (!isNearDuplicate(q.stem, seen)) {
+      fresh.push(q);
+      seen.push(stemWords(q.stem));
+    }
   const dupes = items.length - fresh.length;
   const keep = fresh.slice(0, n);
-  if (!keep.length && dupes) throw new AiError(409, 'Every question the AI wrote repeats one already in the bank or the review queue. Try again or pick another topic.');
+  if (!keep.length && dupes)
+    throw new AiError(
+      409,
+      'Every question the AI wrote repeats one already in the bank or the review queue. Try again or pick another topic.',
+    );
   if (!keep.length) throw new AiError(502, 'The AI did not return usable questions. Try again.');
-  const ins = db.prepare('INSERT INTO ai_mcqs (created_by, topic_slug, fact_ids, stem, options, key, explanation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  const saved = db.transaction(() => keep.map((q) => ({ id: Number(ins.run(uid, t?.slug ?? null, JSON.stringify(q.fact_ids), q.stem, JSON.stringify(q.options), q.key, q.explanation, now()).lastInsertRowid), ...q })))();
-  notify('admins', { kind: 'ai-mcq', title: `${saved.length} AI MCQ${saved.length === 1 ? '' : 's'} await review`, body: t ? `From ${t.title}` : '', href: '/admin?tab=ai' }, uid);
+  const ins = db.prepare(
+    'INSERT INTO ai_mcqs (created_by, topic_slug, fact_ids, stem, options, key, explanation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  const saved = db.transaction(() =>
+    keep.map((q) => ({
+      id: Number(
+        ins.run(
+          uid,
+          t?.slug ?? null,
+          JSON.stringify(q.fact_ids),
+          q.stem,
+          JSON.stringify(q.options),
+          q.key,
+          q.explanation,
+          now(),
+        ).lastInsertRowid,
+      ),
+      ...q,
+    })),
+  )();
+  notify(
+    'admins',
+    {
+      kind: 'ai-mcq',
+      title: `${saved.length} AI MCQ${saved.length === 1 ? '' : 's'} await review`,
+      body: t ? `From ${t.title}` : '',
+      href: '/admin?tab=ai',
+    },
+    uid,
+  );
   audit(uid, 'ai.generate', `${saved.length} pending${t ? ` · ${t.slug}` : ''}`);
-  return { items: saved.map((q) => ({ ...q, facts: citeInfo(q.fact_ids) })), rejected: rejected + fresh.length - keep.length, dupes, quota: quota(uid) };
+  return {
+    items: saved.map((q) => ({ ...q, facts: citeInfo(q.fact_ids) })),
+    rejected: rejected + fresh.length - keep.length,
+    dupes,
+    quota: quota(uid),
+  };
 }
 
 // ---- approved AI MCQ bank ----
-export interface BankMcq { id: number; stem: string; options: Record<string, string>; key: string; explanation: string; topic: { slug: string; title: string; href: string } | null; system: string; facts: Cite[] }
+export interface BankMcq {
+  id: number;
+  stem: string;
+  options: Record<string, string>;
+  key: string;
+  explanation: string;
+  topic: { slug: string; title: string; href: string } | null;
+  system: string;
+  facts: Cite[];
+}
 export function approvedMcqs(): BankMcq[] {
-  const rows = db.prepare("SELECT id, topic_slug, fact_ids, stem, options, key, explanation FROM ai_mcqs WHERE status = 'approved' ORDER BY id").all() as { id: number; topic_slug: string | null; fact_ids: string; stem: string; options: string; key: string; explanation: string }[];
+  const rows = db
+    .prepare(
+      "SELECT id, topic_slug, fact_ids, stem, options, key, explanation FROM ai_mcqs WHERE status = 'approved' ORDER BY id",
+    )
+    .all() as {
+    id: number;
+    topic_slug: string | null;
+    fact_ids: string;
+    stem: string;
+    options: string;
+    key: string;
+    explanation: string;
+  }[];
   return rows.flatMap((r) => {
     let options: Record<string, string>;
-    try { options = JSON.parse(r.options); } catch { return []; }
+    try {
+      options = JSON.parse(r.options);
+    } catch {
+      return [];
+    }
     if (!options || typeof options !== 'object' || !(r.key in options)) return [];
     const t = r.topic_slug ? topicBySlug.get(r.topic_slug) : undefined;
     const fs = citeInfo(parseIds(r.fact_ids));
-    return [{ id: r.id, stem: r.stem, options, key: r.key, explanation: r.explanation, topic: t ? { slug: t.slug, title: t.title, href: `/study/${t.system}/${t.slug}` } : null, system: t?.system ?? factById.get(fs[0]?.id ?? '')?.system ?? 'other', facts: fs }];
+    return [
+      {
+        id: r.id,
+        stem: r.stem,
+        options,
+        key: r.key,
+        explanation: r.explanation,
+        topic: t ? { slug: t.slug, title: t.title, href: `/study/${t.system}/${t.slug}` } : null,
+        system: t?.system ?? factById.get(fs[0]?.id ?? '')?.system ?? 'other',
+        facts: fs,
+      },
+    ];
   });
 }
-export const pendingCount = (uid: number) => (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE created_by = ? AND status = 'pending'").get(uid) as { n: number }).n;
-export const approvedCount = () => (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE status = 'approved'").get() as { n: number }).n;
+export const pendingCount = (uid: number) =>
+  (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE created_by = ? AND status = 'pending'").get(uid) as { n: number })
+    .n;
+export const approvedCount = () =>
+  (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE status = 'approved'").get() as { n: number }).n;

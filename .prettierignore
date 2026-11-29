@@ -1,0 +1,15 @@
+# Pipeline output: Lightbox never edits it.
+src/data/
+src/assets/
+
+# Generated or local files
+dist/
+.astro/
+.cache/
+data/
+test-results/
+playwright-report/
+package-lock.json
+
+# Docs keep their hand-set tables and line breaks.
+*.md

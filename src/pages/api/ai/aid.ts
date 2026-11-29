@@ -5,7 +5,8 @@ import { topicBySlug } from '../../../lib/data';
 
 // { topic, kind: 'recap' | 'mnemonic' | 'examined', fresh?: true } -> text/event-stream. Shared and cached per topic; `fresh` (admins only) regenerates.
 export const POST: APIRoute = async ({ request, locals }) => {
-  const b = await readBody(request), u = locals.user!;
+  const b = await readBody(request),
+    u = locals.user!;
   if (!b || typeof b.topic !== 'string' || !topicBySlug.has(b.topic)) return fail('Unknown topic.');
   if (!isAidKind(b.kind)) return fail('Unknown study aid.');
   if (b.fresh !== undefined && typeof b.fresh !== 'boolean') return fail('Invalid request.');

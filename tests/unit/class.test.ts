@@ -2,27 +2,56 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import {
-  classStats, clearLeaderboard, deleteComment, editComment, feed, fileReport, itemLink, leaderboard, listNotifications, markRead, mcqPoll, openPolls,
-  pollById, pollEligible, pollView, postComment, thread, threadItem, unreadCount, voteComment, votePoll, type Actor,
+  classStats,
+  clearLeaderboard,
+  deleteComment,
+  editComment,
+  feed,
+  fileReport,
+  itemLink,
+  leaderboard,
+  listNotifications,
+  markRead,
+  mcqPoll,
+  openPolls,
+  pollById,
+  pollEligible,
+  pollView,
+  postComment,
+  thread,
+  threadItem,
+  unreadCount,
+  voteComment,
+  votePoll,
+  type Actor,
 } from '../../src/server/class';
 import { recordAttempt, srsReview } from '../../src/server/progress';
 import { facts, mcqs, topics } from '../../src/lib/data';
 
 let ann: Actor, bob: Actor, boss: Actor;
 const actor = (u: string): Actor => {
-  const r = db.prepare('SELECT id, display_name, role FROM users WHERE username = ?').get(u) as { id: number; display_name: string; role: 'admin' | 'member' };
+  const r = db.prepare('SELECT id, display_name, role FROM users WHERE username = ?').get(u) as {
+    id: number;
+    display_name: string;
+    role: 'admin' | 'member';
+  };
   return { id: r.id, displayName: r.display_name, role: r.role };
 };
 const fact = facts[0].id;
 const disputedMcq = mcqs.find((m) => m.verdict === 'DISPUTED' && Object.keys(m.options).length >= 2)!;
 const keyedMcq = mcqs.find((m) => m.key && m.verdict !== 'DISPUTED')!;
-const ok = <T,>(r: T | { error: string; status: number }) => { if (r && typeof r === 'object' && 'error' in r) throw new Error(r.error); return r as T; };
+const ok = <T>(r: T | { error: string; status: number }) => {
+  if (r && typeof r === 'object' && 'error' in r) throw new Error(r.error);
+  return r as T;
+};
 
 beforeAll(async () => {
   await createUser(null, 'c-ann', 'Ann Able', 'member', 'ann-pass-1234');
   await createUser(null, 'c-bob', 'Bob Baker', 'member', 'bob-pass-1234');
   await createUser(null, 'c-boss', 'Boss Admin', 'admin', 'boss-pass-1234');
-  ann = actor('c-ann'); bob = actor('c-bob'); boss = actor('c-boss');
+  ann = actor('c-ann');
+  bob = actor('c-bob');
+  boss = actor('c-boss');
 });
 
 describe('thread targets', () => {
@@ -43,14 +72,22 @@ describe('thread targets', () => {
 
 describe('comments', () => {
   it('posts, replies one level deep, notifies the parent author and keeps text plain', () => {
-    const top = ok(postComment(ann, { type: 'fact', id: fact, body: '  <b>Is this</b> the\r\n\n\n\nadult value?  ' })).comment;
+    const top = ok(
+      postComment(ann, { type: 'fact', id: fact, body: '  <b>Is this</b> the\r\n\n\n\nadult value?  ' }),
+    ).comment;
     expect(top.body).toBe('<b>Is this</b> the\n\nadult value?');
     expect(top).toMatchObject({ own: true, votes: 0, parentId: null, author: { name: 'Ann Able', admin: false } });
     const before = unreadCount(ann.id);
-    const reply = ok(postComment(bob, { type: 'fact', id: fact, body: 'Yes, per the source.', parentId: top.id })).comment;
+    const reply = ok(
+      postComment(bob, { type: 'fact', id: fact, body: 'Yes, per the source.', parentId: top.id }),
+    ).comment;
     expect(reply.parentId).toBe(top.id);
     expect(unreadCount(ann.id)).toBe(before + 1);
-    expect(listNotifications(ann.id, 1)[0]).toMatchObject({ kind: 'reply', title: 'Bob Baker replied to your comment', href: `/facts/${fact}#discussion` });
+    expect(listNotifications(ann.id, 1)[0]).toMatchObject({
+      kind: 'reply',
+      title: 'Bob Baker replied to your comment',
+      href: `/facts/${fact}#discussion`,
+    });
     // A reply to a reply attaches to the top-level comment.
     const nested = ok(postComment(ann, { type: 'fact', id: fact, body: 'Thanks', parentId: reply.id })).comment;
     expect(nested.parentId).toBe(top.id);
@@ -92,17 +129,30 @@ describe('comments', () => {
 
   it('masks hidden comments from members and shows admins the reason', () => {
     const c = ok(postComment(bob, { type: 'topic', id: topics[1].slug, body: 'Rude words' })).comment;
-    const under = ok(postComment(ann, { type: 'topic', id: topics[1].slug, body: 'Before the hide', parentId: c.id })).comment;
-    db.prepare("UPDATE comments SET hidden = 1, hidden_by = ?, hidden_reason = 'Off topic' WHERE id = ?").run(boss.id, c.id);
+    const under = ok(
+      postComment(ann, { type: 'topic', id: topics[1].slug, body: 'Before the hide', parentId: c.id }),
+    ).comment;
+    db.prepare("UPDATE comments SET hidden = 1, hidden_by = ?, hidden_reason = 'Off topic' WHERE id = ?").run(
+      boss.id,
+      c.id,
+    );
     const asMember = thread(ann, { type: 'topic', id: topics[1].slug }).comments[0];
     expect(asMember).toMatchObject({ hidden: true, body: '', author: null });
     expect(asMember.hiddenReason).toBeUndefined();
-    expect(thread(boss, { type: 'topic', id: topics[1].slug }).comments[0]).toMatchObject({ hidden: true, body: 'Rude words', hiddenReason: 'Off topic' });
+    expect(thread(boss, { type: 'topic', id: topics[1].slug }).comments[0]).toMatchObject({
+      hidden: true,
+      body: 'Rude words',
+      hiddenReason: 'Off topic',
+    });
     expect(editComment(bob, c.id, 'Nicer')).toMatchObject({ status: 403 });
     expect(voteComment(ann, c.id, true)).toMatchObject({ status: 404 });
     // No new replies under a hidden comment (the thread offers none), so it can't keep a moderated exchange going or ping its author.
-    expect(postComment(ann, { type: 'topic', id: topics[1].slug, body: 'Replying anyway', parentId: c.id })).toMatchObject({ status: 404 });
-    expect(postComment(boss, { type: 'topic', id: topics[1].slug, body: 'Via its reply', parentId: under.id })).toMatchObject({ status: 404 });
+    expect(
+      postComment(ann, { type: 'topic', id: topics[1].slug, body: 'Replying anyway', parentId: c.id }),
+    ).toMatchObject({ status: 404 });
+    expect(
+      postComment(boss, { type: 'topic', id: topics[1].slug, body: 'Via its reply', parentId: under.id }),
+    ).toMatchObject({ status: 404 });
   });
 
   it('rate limits members to 8 comments in 5 minutes, but not admins', () => {
@@ -122,7 +172,10 @@ describe('votes', () => {
     expect(ok(voteComment(ann, c.id, true))).toEqual({ votes: 1, mine: true });
     expect(ok(voteComment(ann, c.id, true))).toEqual({ votes: 1, mine: true });
     expect(ok(voteComment(boss, c.id, true))).toEqual({ votes: 2, mine: true });
-    expect(thread(ann, { type: 'mcq', id: keyedMcq.qid }).comments.find((x) => x.id === c.id)).toMatchObject({ votes: 2, mine: true });
+    expect(thread(ann, { type: 'mcq', id: keyedMcq.qid }).comments.find((x) => x.id === c.id)).toMatchObject({
+      votes: 2,
+      mine: true,
+    });
     expect(ok(voteComment(ann, c.id, false))).toEqual({ votes: 1, mine: false });
     expect(voteComment(ann, 999999, true)).toMatchObject({ status: 404 });
   });
@@ -131,17 +184,25 @@ describe('votes', () => {
 describe('reports', () => {
   it('files once per item and kind, validates, and tells the admins', () => {
     const before = unreadCount(boss.id);
-    const r = ok(fileReport(ann, { type: 'fact', id: fact, kind: 'typo', body: 'Spelling', quote: 'the quote', path: '/facts/x' }));
+    const r = ok(
+      fileReport(ann, { type: 'fact', id: fact, kind: 'typo', body: 'Spelling', quote: 'the quote', path: '/facts/x' }),
+    );
     expect(r.id).toBeGreaterThan(0);
     expect(unreadCount(boss.id)).toBe(before + 1);
-    expect(listNotifications(boss.id, 1)[0]).toMatchObject({ kind: 'report', title: 'New report: Typo', href: '/admin?tab=moderation' });
+    expect(listNotifications(boss.id, 1)[0]).toMatchObject({
+      kind: 'report',
+      title: 'New report: Typo',
+      href: '/admin?tab=moderation',
+    });
     expect(fileReport(ann, { type: 'fact', id: fact, kind: 'typo' })).toMatchObject({ status: 409 });
     ok(fileReport(ann, { type: 'fact', id: fact, kind: 'unclear' }));
     expect(fileReport(ann, { type: 'fact', id: fact, kind: 'offensive' })).toMatchObject({ status: 400 });
     expect(fileReport(ann, { type: 'fact', id: fact, kind: 'nope' })).toMatchObject({ status: 400 });
     expect(fileReport(ann, { type: 'fact', id: 'F-NOPE', kind: 'typo' })).toMatchObject({ status: 400 });
     expect(fileReport(ann, { type: 'user', id: '1', kind: 'typo' })).toMatchObject({ status: 400 });
-    expect(fileReport(ann, { type: 'fact', id: fact, kind: 'other', body: 'x'.repeat(1001) })).toMatchObject({ status: 400 });
+    expect(fileReport(ann, { type: 'fact', id: fact, kind: 'other', body: 'x'.repeat(1001) })).toMatchObject({
+      status: 400,
+    });
     const c = ok(postComment(bob, { type: 'fact', id: fact, body: 'Spam' })).comment;
     ok(fileReport(ann, { type: 'comment', id: String(c.id), kind: 'offensive' }));
     expect(fileReport(ann, { type: 'comment', id: '1 OR 1=1', kind: 'offensive' })).toMatchObject({ status: 400 });
@@ -151,10 +212,15 @@ describe('reports', () => {
   });
 
   it('rate limits members to 10 reports an hour', () => {
-    const n = (db.prepare('SELECT COUNT(*) n FROM reports WHERE user_id = ? AND created_at > ?').get(bob.id, Date.now() - 3_600_000) as { n: number }).n;
+    const n = (
+      db
+        .prepare('SELECT COUNT(*) n FROM reports WHERE user_id = ? AND created_at > ?')
+        .get(bob.id, Date.now() - 3_600_000) as { n: number }
+    ).n;
     const kinds = ['wrong', 'source', 'typo', 'unclear', 'duplicate', 'other'];
     let k = 0;
-    for (let i = n; i < 10; i++, k++) ok(fileReport(bob, { type: 'fact', id: facts[2 + Math.floor(k / 6)].id, kind: kinds[k % 6] }));
+    for (let i = n; i < 10; i++, k++)
+      ok(fileReport(bob, { type: 'fact', id: facts[2 + Math.floor(k / 6)].id, kind: kinds[k % 6] }));
     expect(fileReport(bob, { type: 'fact', id: facts[20].id, kind: 'typo' })).toMatchObject({ status: 429 });
   });
 });
@@ -199,8 +265,13 @@ describe('polls', () => {
   });
 
   it('serves custom polls by id', () => {
-    const id = Number(db.prepare("INSERT INTO polls (item_type, item_id, question, options, created_by, created_at) VALUES ('custom', NULL, 'Viva on Friday?', ?, ?, ?)")
-      .run(JSON.stringify({ y: 'Yes', n: 'No' }), boss.id, Date.now()).lastInsertRowid);
+    const id = Number(
+      db
+        .prepare(
+          "INSERT INTO polls (item_type, item_id, question, options, created_by, created_at) VALUES ('custom', NULL, 'Viva on Friday?', ?, ?, ?)",
+        )
+        .run(JSON.stringify({ y: 'Yes', n: 'No' }), boss.id, Date.now()).lastInsertRowid,
+    );
     const v = ok(votePoll(bob.id, id, 'y'));
     expect(v).toMatchObject({ kind: 'custom', question: 'Viva on Friday?', mine: 'y', total: 1, context: null });
     expect(openPolls()[0].id).toBe(id);

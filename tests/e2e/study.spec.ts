@@ -89,7 +89,12 @@ test('topic reader offers compare, save as PDF and focus mode', async ({ page, i
   await page.goto('/study/physics/bremsstrahlung');
   await expect(page.locator('[data-fact]').first()).toBeVisible();
   expect(await page.locator('.readbar').evaluate((e) => getComputedStyle(e).animationName)).toBe('read');
-  await page.evaluate(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++; }; });
+  await page.evaluate(() => {
+    (window as any).printed = 0;
+    window.print = () => {
+      (window as any).printed++;
+    };
+  });
   await page.getByRole('button', { name: 'Save as PDF' }).click();
   expect(await page.evaluate(() => (window as any).printed)).toBe(1);
   await page.emulateMedia({ media: 'print' });
@@ -108,7 +113,12 @@ test('topic reader offers compare, save as PDF and focus mode', async ({ page, i
 });
 
 test('system print page lists every topic and waits for the button', async ({ page }) => {
-  await page.addInitScript(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++; }; });
+  await page.addInitScript(() => {
+    (window as any).printed = 0;
+    window.print = () => {
+      (window as any).printed++;
+    };
+  });
   await page.goto('/study/physics/print');
   await expect(page.getByRole('heading', { name: 'Physics and safety', level: 2 })).toBeVisible();
   const n = await page.locator('.toc li').count();
@@ -120,27 +130,58 @@ test('system print page lists every topic and waits for the button', async ({ pa
 });
 
 test('print buttons fire once after client-side navigation', async ({ page, isMobile }) => {
-  await page.addInitScript(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++; }; });
+  await page.addInitScript(() => {
+    (window as any).printed = 0;
+    window.print = () => {
+      (window as any).printed++;
+    };
+  });
   await page.goto('/study/physics/bremsstrahlung');
-  if (isMobile) { // phones hide parent crumbs; go through the Study tab instead
+  if (isMobile) {
+    // phones hide parent crumbs; go through the Study tab instead
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Study' }).click();
-    await page.getByRole('link', { name: /Physics and safety/ }).first().click();
-  } else await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Physics and safety' }).click();
+    await page
+      .getByRole('link', { name: /Physics and safety/ })
+      .first()
+      .click();
+  } else
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Physics and safety' })
+      .click();
   await page.getByRole('link', { name: 'Print all' }).click();
   await expect(page).toHaveURL(/\/study\/physics\/print$/);
   await page.getByRole('button', { name: /Print or save as PDF/ }).click();
   expect(await page.evaluate(() => (window as any).printed)).toBe(1);
 });
 
-const PAGES = ['/facts/F-M-014', '/facts/NOT-A-FACT', '/sources', '/sources/final-imm-feb-2025-2/10', '/sources/imm-toacs-march-2026/2', '/study/compare', '/study/compare?t=lobe-collapse-silhouette-signs,cavitating-lung-lesions,pulmonary-fibrosis-vs-heart-failure', '/study/physics/print'];
-for (const scheme of ['light', 'dark'] as const) for (const path of PAGES) {
-  test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.goto(path);
-    await page.waitForTimeout(900);
-    const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
-    const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-    expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
-    await noHorizontalScroll(page);
-  });
-}
+const PAGES = [
+  '/facts/F-M-014',
+  '/facts/NOT-A-FACT',
+  '/sources',
+  '/sources/final-imm-feb-2025-2/10',
+  '/sources/imm-toacs-march-2026/2',
+  '/study/compare',
+  '/study/compare?t=lobe-collapse-silhouette-signs,cavitating-lung-lesions,pulmonary-fibrosis-vs-heart-failure',
+  '/study/physics/print',
+];
+for (const scheme of ['light', 'dark'] as const)
+  for (const path of PAGES) {
+    test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(path);
+      await page.waitForTimeout(900);
+      const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
+      const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(
+        bad.map(
+          (v) =>
+            `${v.id}: ${v.nodes
+              .slice(0, 3)
+              .map((n) => n.target.join(' '))
+              .join(', ')}`,
+        ),
+      ).toEqual([]);
+      await noHorizontalScroll(page);
+    });
+  }

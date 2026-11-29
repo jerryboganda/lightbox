@@ -2,8 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { noteVisit } from '../../src/server/progress';
-import { alignSections, compareWith, factContext, MAX_COMPARE, mcqsOnPage, parseCompare, starterPairs } from '../../src/server/study';
-import { bestMatch, fileFromSlug, fileOrder, fileSlug, neighbours, pageText, segment, sourceHref, unitsByFile } from '../../src/lib/sources';
+import {
+  alignSections,
+  compareWith,
+  factContext,
+  MAX_COMPARE,
+  mcqsOnPage,
+  parseCompare,
+  starterPairs,
+} from '../../src/server/study';
+import {
+  bestMatch,
+  fileFromSlug,
+  fileOrder,
+  fileSlug,
+  neighbours,
+  pageText,
+  segment,
+  sourceHref,
+  unitsByFile,
+} from '../../src/lib/sources';
 import { factById, facts, pages, topicBySlug, topics } from '../../src/lib/data';
 
 describe('source pages', () => {
@@ -11,7 +29,10 @@ describe('source pages', () => {
     const files = [...new Set(pages.map((p) => p.file))];
     const slugs = files.map((f) => fileSlug(f)!);
     expect(new Set(slugs).size).toBe(files.length);
-    for (const [i, s] of slugs.entries()) { expect(s).toMatch(/^[a-z0-9-]+$/); expect(fileFromSlug(s)).toBe(files[i]); }
+    for (const [i, s] of slugs.entries()) {
+      expect(s).toMatch(/^[a-z0-9-]+$/);
+      expect(fileFromSlug(s)).toBe(files[i]);
+    }
     expect(fileSlug('(FINAL) IMM Feb 2025-2.pdf')).toBe('final-imm-feb-2025-2');
     expect(fileFromSlug('../etc/passwd')).toBeUndefined();
     expect(sourceHref('nope.pdf', 1)).toBeNull();
@@ -20,7 +41,10 @@ describe('source pages', () => {
   it('walks every unit once, across files, in reading order', () => {
     const seq: string[] = [];
     let p = unitsByFile.get(fileOrder[0])![0] as (typeof pages)[number] | undefined;
-    while (p) { seq.push(`${p.file}|${p.page}`); p = neighbours(p).next; }
+    while (p) {
+      seq.push(`${p.file}|${p.page}`);
+      p = neighbours(p).next;
+    }
     expect(seq.length).toBe(pages.length);
     expect(new Set(seq).size).toBe(pages.length);
   });
@@ -29,14 +53,21 @@ describe('source pages', () => {
     const text = 'Line one\r\n\r\n' + 'A long sentence about the hilum. '.repeat(12) + '\nend';
     const lines = segment(text);
     expect(lines.length).toBe(4);
-    expect(lines.flat().map((s) => s.text).join('')).toBe(text.replace(/\r|\n/g, ''));
+    expect(
+      lines
+        .flat()
+        .map((s) => s.text)
+        .join(''),
+    ).toBe(text.replace(/\r|\n/g, ''));
     expect(lines[2].length).toBeGreaterThan(1);
     expect(lines.flat().map((s) => s.i)).toEqual(lines.flat().map((_, i) => i));
   });
 
   it('finds the passage a fact came from', () => {
     const f = factById.get('F-M-001')!;
-    const segs = segment(pageText(f.file, f.unit)!).flat().map((s) => s.text);
+    const segs = segment(pageText(f.file, f.unit)!)
+      .flat()
+      .map((s) => s.text);
     const m = bestMatch(f.fact, segs)!;
     expect(m.strong).toBe(true);
     expect(segs.slice(m.start, m.end + 1).join(' ')).toMatch(/right atrial border/);
@@ -51,7 +82,14 @@ describe('source pages', () => {
   });
 
   it('matches most facts to some passage on their page', () => {
-    const found = facts.filter((f) => bestMatch(f.fact, segment(pageText(f.file, f.unit) ?? '').flat().map((s) => s.text)));
+    const found = facts.filter((f) =>
+      bestMatch(
+        f.fact,
+        segment(pageText(f.file, f.unit) ?? '')
+          .flat()
+          .map((s) => s.text),
+      ),
+    );
     expect(found.length / facts.length).toBeGreaterThan(0.9);
   });
 
@@ -89,7 +127,8 @@ describe('comparison', () => {
   });
 
   it('aligns sections by heading with key points first and open items last', () => {
-    const a = topicBySlug.get('lobe-collapse-silhouette-signs')!, b = topicBySlug.get('cavitating-lung-lesions')!;
+    const a = topicBySlug.get('lobe-collapse-silhouette-signs')!,
+      b = topicBySlug.get('cavitating-lung-lesions')!;
     const rows = alignSections([a, b]);
     const heads = rows.map((r) => r.heading);
     expect(heads[0]).toMatch(/^Key points/);
@@ -106,7 +145,10 @@ describe('comparison', () => {
     const peers = compareWith(t);
     expect(peers.length).toBe(3);
     expect(peers.every((p) => p.system === t.system && p.slug !== t.slug)).toBe(true);
-    for (const [a, b] of starterPairs()) { expect(a.system).toBe(b.system); expect(a.sections.some((s) => s.heading === 'Differentials')).toBe(true); }
+    for (const [a, b] of starterPairs()) {
+      expect(a.system).toBe(b.system);
+      expect(a.sections.some((s) => s.heading === 'Differentials')).toBe(true);
+    }
   });
 });
 
@@ -118,8 +160,13 @@ describe('history', () => {
     noteVisit(id('study-a'), 'fact', '/facts/F-M-001', 'F-M-001 · first');
     noteVisit(id('study-a'), 'fact', '/facts/F-M-001', 'F-M-001 · again');
     noteVisit(id('study-a'), 'source', '/sources/final-imm-feb-2025-2/3', 'page 3');
-    const rows = db.prepare('SELECT kind, title FROM visits WHERE user_id = ? ORDER BY kind').all(id('study-a')) as any[];
-    expect(rows).toEqual([{ kind: 'fact', title: 'F-M-001 · again' }, { kind: 'source', title: 'page 3' }]);
+    const rows = db
+      .prepare('SELECT kind, title FROM visits WHERE user_id = ? ORDER BY kind')
+      .all(id('study-a')) as any[];
+    expect(rows).toEqual([
+      { kind: 'fact', title: 'F-M-001 · again' },
+      { kind: 'source', title: 'page 3' },
+    ]);
     expect(db.prepare('SELECT COUNT(*) n FROM visits WHERE user_id = ?').get(id('study-b'))).toEqual({ n: 0 });
   });
 });

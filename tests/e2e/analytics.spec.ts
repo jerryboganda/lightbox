@@ -4,12 +4,21 @@ import AxeBuilder from '@axe-core/playwright';
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 const goalsNow = async (page: Page) => (await page.request.get('/api/goals')).json();
-const firstCard = async (page: Page) => ((await (await page.request.get('/api/data/anki')).json()) as { factId: string }[])[0].factId;
+const firstCard = async (page: Page) =>
+  ((await (await page.request.get('/api/data/anki')).json()) as { factId: string }[])[0].factId;
 
 test('analytics shows every chart with a takeaway and fits the screen', async ({ page }) => {
   await page.goto('/analytics');
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
-  for (const h of ['Exam readiness', 'Activity', 'Weak topics', 'Forgetting curve', 'Mastery by system', 'MCQ accuracy', 'Time spent'])
+  for (const h of [
+    'Exam readiness',
+    'Activity',
+    'Weak topics',
+    'Forgetting curve',
+    'Mastery by system',
+    'MCQ accuracy',
+    'Time spent',
+  ])
     await expect(page.getByRole('heading', { level: 2, name: h, exact: true })).toBeVisible();
   await expect(page.locator('.ch-take').first()).not.toBeEmpty();
   await page.getByText('How this is calculated').click();
@@ -17,14 +26,21 @@ test('analytics shows every chart with a takeaway and fits the screen', async ({
   await noHorizontalScroll(page);
 });
 
-test('a forgotten card becomes a weak topic with a drill link, and the heatmap is keyboard explorable', async ({ page }) => {
+test('a forgotten card becomes a weak topic with a drill link, and the heatmap is keyboard explorable', async ({
+  page,
+}) => {
   const fact = await firstCard(page);
-  const r = await page.request.post('/api/srs/review', { data: { factId: fact, rating: 1, reviewedAt: Date.now(), clientId: `e2e-again-${Date.now()}-${Math.random()}` } });
+  const r = await page.request.post('/api/srs/review', {
+    data: { factId: fact, rating: 1, reviewedAt: Date.now(), clientId: `e2e-again-${Date.now()}-${Math.random()}` },
+  });
   expect((await r.json()).ok).toBe(1);
   await page.goto('/analytics');
   const weak = page.locator('#weak');
   await expect(weak.getByText(/Again rating/).first()).toBeVisible();
-  await expect(weak.getByRole('link', { name: /^Drill cards:/ }).first()).toHaveAttribute('href', /\/practice\/cards\?focus=/);
+  await expect(weak.getByRole('link', { name: /^Drill cards:/ }).first()).toHaveAttribute(
+    'href',
+    /\/practice\/cards\?focus=/,
+  );
   const today = page.locator('#activity [data-rove] [tabindex="0"]');
   await expect(today).toHaveAttribute('aria-label', /card review/);
   await today.focus();
@@ -33,11 +49,24 @@ test('a forgotten card becomes a weak topic with a drill link, and the heatmap i
   await expect(page.locator('#ch-tip')).toHaveAttribute('data-on', '');
 });
 
-test('goals API validates input and returns today\'s progress', async ({ page }) => {
+test("goals API validates input and returns today's progress", async ({ page }) => {
   const before = await goalsNow(page);
-  expect(before.goals).toMatchObject({ cards: expect.any(Number), mcqs: expect.any(Number), minutes: expect.any(Number) });
-  expect(before.done).toMatchObject({ cards: expect.any(Number), mcqs: expect.any(Number), minutes: expect.any(Number) });
-  for (const bad of [{ ...before.goals, cards: 501 }, { ...before.goals, minutes: -5 }, { ...before.goals, mcqs: 'ten' }, { ...before.goals, examDate: '2026-02-31' }]) {
+  expect(before.goals).toMatchObject({
+    cards: expect.any(Number),
+    mcqs: expect.any(Number),
+    minutes: expect.any(Number),
+  });
+  expect(before.done).toMatchObject({
+    cards: expect.any(Number),
+    mcqs: expect.any(Number),
+    minutes: expect.any(Number),
+  });
+  for (const bad of [
+    { ...before.goals, cards: 501 },
+    { ...before.goals, minutes: -5 },
+    { ...before.goals, mcqs: 'ten' },
+    { ...before.goals, examDate: '2026-02-31' },
+  ]) {
     const r = await page.request.put('/api/goals', { data: bad });
     expect(r.status()).toBe(400);
     expect((await r.json()).error).toBeTruthy();
@@ -45,7 +74,13 @@ test('goals API validates input and returns today\'s progress', async ({ page })
   const r = await page.request.put('/api/goals', { data: { ...before.goals, cards: (before.goals.cards % 200) + 1 } });
   expect(r.status()).toBe(200);
   expect((await r.json()).goals.cards).toBe((before.goals.cards % 200) + 1);
-  expect((await page.request.post('/api/study/session', { data: { kind: 'nap', seconds: 60, startedAt: Date.now(), clientId: 'bad-kind-123' } })).status()).toBe(400);
+  expect(
+    (
+      await page.request.post('/api/study/session', {
+        data: { kind: 'nap', seconds: 60, startedAt: Date.now(), clientId: 'bad-kind-123' },
+      })
+    ).status(),
+  ).toBe(400);
 });
 
 test('study timer runs, pauses and survives navigation and reload', async ({ page }) => {
@@ -72,7 +107,22 @@ test('a focus phase that ended while away is recorded once', async ({ page }) =>
   await page.goto('/api/health'); // same origin, no timer island yet
   await page.evaluate(() => {
     const t = Date.now();
-    localStorage.setItem('lb-timer', JSON.stringify({ phase: 'focus', focus: 1, brk: 1, total: 60_000, left: 60_000, endsAt: t - 1000, startedAt: t - 61_000, id: crypto.randomUUID(), sound: false, title: false, dock: 'pill' }));
+    localStorage.setItem(
+      'lb-timer',
+      JSON.stringify({
+        phase: 'focus',
+        focus: 1,
+        brk: 1,
+        total: 60_000,
+        left: 60_000,
+        endsAt: t - 1000,
+        startedAt: t - 61_000,
+        id: crypto.randomUUID(),
+        sound: false,
+        title: false,
+        dock: 'pill',
+      }),
+    );
   });
   await page.goto('/practice');
   await expect(page.getByText('Your focus session finished while you were away.')).toBeVisible();
@@ -82,7 +132,24 @@ test('a focus phase that ended while away is recorded once', async ({ page }) =>
 
 test('"Start focus" during a break starts a focus phase, not the break', async ({ page }) => {
   await page.goto('/api/health');
-  await page.evaluate(() => localStorage.setItem('lb-timer', JSON.stringify({ phase: 'break', focus: 25, brk: 5, total: 300_000, left: 300_000, endsAt: null, startedAt: null, id: crypto.randomUUID(), sound: false, title: false, dock: 'pill' })));
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'lb-timer',
+      JSON.stringify({
+        phase: 'break',
+        focus: 25,
+        brk: 5,
+        total: 300_000,
+        left: 300_000,
+        endsAt: null,
+        startedAt: null,
+        id: crypto.randomUUID(),
+        sound: false,
+        title: false,
+        dock: 'pill',
+      }),
+    ),
+  );
   await page.goto('/analytics');
   await expect(page.locator('.tm-pill-phase')).toHaveText('Break');
   await page.getByRole('button', { name: 'Start focus' }).first().click();
@@ -127,7 +194,15 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.waitForTimeout(1200);
     const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-    expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    expect(
+      bad.map(
+        (v) =>
+          `${v.id}: ${v.nodes
+            .slice(0, 3)
+            .map((n) => n.target.join(' '))
+            .join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 
   test(`no serious accessibility issues in the open timer panel (${scheme})`, async ({ page }) => {
@@ -138,6 +213,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.waitForTimeout(600);
     const r = await new AxeBuilder({ page }).include('#lb-timer-panel').analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-    expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    expect(
+      bad.map(
+        (v) =>
+          `${v.id}: ${v.nodes
+            .slice(0, 3)
+            .map((n) => n.target.join(' '))
+            .join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 }

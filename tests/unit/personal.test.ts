@@ -3,19 +3,45 @@ import { Rating } from 'ts-fsrs';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import {
-  addHighlight, copyCollection, createCollection, createUserCard, deleteCollection, deleteHighlight, deleteUserCard, getCollection, getNote, history, item, itemInfo,
-  libraryCounts, listCollections, listHighlights, listMarks, listNotes, listUserCards, reorderCollection, saveNote, setCollectionItem, setMark, sharedCollections,
-  updateCollection, updateHighlight, updateUserCard, validPath,
+  addHighlight,
+  copyCollection,
+  createCollection,
+  createUserCard,
+  deleteCollection,
+  deleteHighlight,
+  deleteUserCard,
+  getCollection,
+  getNote,
+  history,
+  item,
+  itemInfo,
+  libraryCounts,
+  listCollections,
+  listHighlights,
+  listMarks,
+  listNotes,
+  listUserCards,
+  reorderCollection,
+  saveNote,
+  setCollectionItem,
+  setMark,
+  sharedCollections,
+  updateCollection,
+  updateHighlight,
+  updateUserCard,
+  validPath,
 } from '../../src/server/personal';
 import { noteVisit, recordAttempt, srsQueue, srsReview } from '../../src/server/progress';
 import { cards, facts, images, mcqs, topics } from '../../src/lib/data';
 
-let me = 0, other = 0;
+let me = 0,
+  other = 0;
 const idOf = (u: string) => (db.prepare('SELECT id FROM users WHERE username = ?').get(u) as { id: number }).id;
 beforeAll(async () => {
   await createUser(null, 'p-owner', 'Pat Owner', 'member', 'owner-pass-123');
   await createUser(null, 'p-other', 'Oli Other', 'member', 'other-pass-123');
-  me = idOf('p-owner'); other = idOf('p-other');
+  me = idOf('p-owner');
+  other = idOf('p-other');
 });
 
 describe('item references', () => {
@@ -37,7 +63,8 @@ describe('item references', () => {
   it('only stores same-origin paths', () => {
     expect(validPath('/study/chest/tracheal-diverticulum')).toBeTruthy();
     expect(validPath('/sources/(FINAL)%20IMM')).toBeTruthy();
-    for (const bad of ['//evil.com/x', 'https://evil.com', '/a?b=1', '/a#b', '/a b', '/a"b', 'study']) expect(validPath(bad)).toBeNull();
+    for (const bad of ['//evil.com/x', 'https://evil.com', '/a?b=1', '/a#b', '/a b', '/a"b', 'study'])
+      expect(validPath(bad)).toBeNull();
   });
 });
 
@@ -48,10 +75,19 @@ describe('marks', () => {
     expect(setMark(me, it, 'bookmark', true)).toBe(true); // idempotent
     expect(setMark(me, it, 'weak', true)).toBe(true);
     expect(setMark(me, it, 'loved', true)).toBe(false);
-    expect(listMarks(me).filter((m) => m.id === it.id).map((m) => m.kind).sort()).toEqual(['bookmark', 'weak']);
+    expect(
+      listMarks(me)
+        .filter((m) => m.id === it.id)
+        .map((m) => m.kind)
+        .sort(),
+    ).toEqual(['bookmark', 'weak']);
     expect(listMarks(other)).toEqual([]);
     setMark(me, it, 'weak', false);
-    expect(listMarks(me).filter((m) => m.id === it.id).map((m) => m.kind)).toEqual(['bookmark']);
+    expect(
+      listMarks(me)
+        .filter((m) => m.id === it.id)
+        .map((m) => m.kind),
+    ).toEqual(['bookmark']);
   });
 });
 
@@ -62,13 +98,19 @@ describe('collections', () => {
     const made = createCollection(me, ' Neuro high-yield ', 'Before the viva');
     if ('error' in made) throw new Error(made.error);
     const cid = made.id;
-    const a = item(me, 'fact', facts[2].id)!, b = item(me, 'topic', topics[1].slug)!;
+    const a = item(me, 'fact', facts[2].id)!,
+      b = item(me, 'topic', topics[1].slug)!;
     expect(setCollectionItem(me, cid, a, true)).toBe(true);
     expect(setCollectionItem(me, cid, b, true)).toBe(true);
     expect(setCollectionItem(other, cid, a, false)).toBe(false); // not theirs
     expect(listCollections(me, a)[0]).toMatchObject({ name: 'Neuro high-yield', count: 2, has: 1 });
     expect(listCollections(me, item(me, 'fact', facts[3].id))[0].has).toBe(0);
-    expect(reorderCollection(me, cid, [{ type: 'topic', id: b.id }, { type: 'fact', id: a.id }])).toBe(true);
+    expect(
+      reorderCollection(me, cid, [
+        { type: 'topic', id: b.id },
+        { type: 'fact', id: a.id },
+      ]),
+    ).toBe(true);
     expect(getCollection(me, cid)!.items.map((i) => i.id)).toEqual([b.id, a.id]);
     const c = item(me, 'mcq', mcqs[0].qid)!;
     setCollectionItem(me, cid, c, true);
@@ -110,7 +152,14 @@ describe('notes', () => {
 
 describe('highlights', () => {
   it('validates, lists by page and only lets the owner edit', () => {
-    const base = { path: '/study/chest/x', quote: 'tram-track calcification', prefix: 'shows ', suffix: ' in', color: 'cyan', factId: facts[0].id };
+    const base = {
+      path: '/study/chest/x',
+      quote: 'tram-track calcification',
+      prefix: 'shows ',
+      suffix: ' in',
+      color: 'cyan',
+      factId: facts[0].id,
+    };
     expect(addHighlight(me, { ...base, color: 'red' })).toBeNull();
     expect(addHighlight(me, { ...base, path: 'https://evil.com' })).toBeNull();
     expect(addHighlight(me, { ...base, quote: ' ' })).toBeNull();
@@ -129,12 +178,22 @@ describe('highlights', () => {
 describe('user cards in the FSRS queue', () => {
   it('come first as new cards, carry their text, and schedule like fact cards', () => {
     const before = srsQueue(me);
-    const id = createUserCard(me, { front: 'Front text', back: 'Back text', factId: facts[0].id, path: '/study/chest/x' })!;
+    const id = createUserCard(me, {
+      front: 'Front text',
+      back: 'Back text',
+      factId: facts[0].id,
+      path: '/study/chest/x',
+    })!;
     expect(createUserCard(me, { front: '', back: 'b' })).toBeNull();
     const q = srsQueue(me);
     const ids = listUserCards(me).map((c) => `U${c.id}`);
     expect(q.fresh.slice(0, ids.length).sort()).toEqual([...ids].sort());
-    expect(q.custom[`U${id}`]).toEqual({ front: 'Front text', back: 'Back text', factId: facts[0].id, path: '/study/chest/x' });
+    expect(q.custom[`U${id}`]).toEqual({
+      front: 'Front text',
+      back: 'Back text',
+      factId: facts[0].id,
+      path: '/study/chest/x',
+    });
     expect(q.remainingNew).toBe(before.remainingNew + 1);
     expect(q.fresh.length).toBeLessThanOrEqual(20);
 

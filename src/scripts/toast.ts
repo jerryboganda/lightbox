@@ -12,5 +12,8 @@ export function toast(message: string, tone: 'ok' | 'bad' | 'info' = 'info') {
   el.className = `lb-toast t-${tone}`;
   el.textContent = message;
   host.append(el);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 2600);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 260);
+  }, 2600);
 }

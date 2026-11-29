@@ -8,5 +8,8 @@ export const GET: APIRoute = ({ locals, url }) => {
   if (!isAdmin(locals.user)) return denied();
   const d = Number(url.searchParams.get('days'));
   const days = Number.isInteger(d) && d >= 7 && d <= 365 ? d : 60;
-  return Response.json({ gaps: gaps(days), ...(url.searchParams.get('health') ? { health: health() } : {}) }, { headers: { 'cache-control': 'no-store' } });
+  return Response.json(
+    { gaps: gaps(days), ...(url.searchParams.get('health') ? { health: health() } : {}) },
+    { headers: { 'cache-control': 'no-store' } },
+  );
 };

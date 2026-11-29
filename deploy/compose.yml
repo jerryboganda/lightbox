@@ -8,7 +8,7 @@ services:
     environment:
       DB_PATH: /data/lightbox.db
       HOST: 0.0.0.0
-      PORT: "4321"
+      PORT: '4321'
     volumes:
       - ./data:/data
     networks: [platform]
@@ -18,14 +18,14 @@ services:
     image: ghcr.io/jerryboganda/lightbox:${TAG:-latest}
     container_name: lightbox-backup
     restart: unless-stopped
-    command: ["node", "deploy/backup.mjs"]
+    command: ['node', 'deploy/backup.mjs']
     # The image bakes in the web HEALTHCHECK; the backup container never serves 4321.
     healthcheck:
       disable: true
     environment:
       DB_PATH: /data/lightbox.db
       BACKUP_DIR: /backups
-      KEEP_DAYS: "14"
+      KEEP_DAYS: '14'
     volumes:
       - ./data:/data
       - ./backups:/backups

@@ -6,5 +6,7 @@ import { fail, intId } from '../../../server/personal';
 export const GET: APIRoute = ({ locals, url }) => {
   const qid = url.searchParams.get('mcq');
   const p = qid ? (qid.length <= 40 ? mcqPoll(qid) : null) : pollById(intId(url.searchParams.get('id')));
-  return p ? Response.json(pollView(locals.user!.id, p), { headers: { 'cache-control': 'no-store' } }) : fail('No poll here.', 404);
+  return p
+    ? Response.json(pollView(locals.user!.id, p), { headers: { 'cache-control': 'no-store' } })
+    : fail('No poll here.', 404);
 };

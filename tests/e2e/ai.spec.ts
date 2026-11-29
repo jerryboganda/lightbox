@@ -6,22 +6,41 @@ import http from 'node:http';
 // AI features. The normal run has no key, so every AI surface must show "not configured" and nothing else may break.
 // With AI_BASE_URL pointing at localhost (plus any OPENCODE_API_KEY value), a mock gateway below streams answers instead:
 //   OPENCODE_API_KEY=e2e-mock AI_BASE_URL=http://localhost:4499/v1 E2E_PORT=4413 npx playwright test tests/e2e/ai.spec.ts
-const MOCK = /^http:\/\/(localhost|127\.0\.0\.1):\d+/.test(process.env.AI_BASE_URL ?? '') && !!process.env.OPENCODE_API_KEY;
+const MOCK =
+  /^http:\/\/(localhost|127\.0\.0\.1):\d+/.test(process.env.AI_BASE_URL ?? '') && !!process.env.OPENCODE_API_KEY;
 const FACT = 'F-M-001';
 const TOPIC = '/study/chest/lobe-collapse-silhouette-signs';
 const hydrated = (page: Page, name: string) =>
-  page.waitForFunction((n) => [...document.querySelectorAll('astro-island')].some((i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr')), name);
+  page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll('astro-island')].some(
+        (i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr'),
+      ),
+    name,
+  );
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 const axe = async (page: Page, where?: string) => {
   const b = new AxeBuilder({ page }).disableRules(['region']);
   const r = await (where ? b.include(where) : b).analyze();
-  return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
+  return r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map(
+      (v) =>
+        `${v.id}: ${v.nodes
+          .slice(0, 3)
+          .map((n) => n.target.join(' '))
+          .join(', ')}`,
+    );
 };
 const withDb = <T>(f: (db: Database.Database) => T) => {
   const db = new Database('data/e2e.db');
   db.pragma('busy_timeout = 5000');
-  try { return f(db); } finally { db.close(); }
+  try {
+    return f(db);
+  } finally {
+    db.close();
+  }
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,13 +52,33 @@ test.beforeAll(async () => {
     let raw = '';
     req.on('data', (c) => (raw += c));
     req.on('end', async () => {
-      if (!req.headers['x-opencode-session'] || !req.headers.authorization?.startsWith('Bearer ') || req.headers['user-agent'] !== 'lightbox-tutor/1.0') { res.writeHead(400).end(); return; }
-      const body = JSON.parse(raw), sys = body.messages[0].content as string, last = body.messages.at(-1).content as string;
+      if (
+        !req.headers['x-opencode-session'] ||
+        !req.headers.authorization?.startsWith('Bearer ') ||
+        req.headers['user-agent'] !== 'lightbox-tutor/1.0'
+      ) {
+        res.writeHead(400).end();
+        return;
+      }
+      const body = JSON.parse(raw),
+        sys = body.messages[0].content as string,
+        last = body.messages.at(-1).content as string;
       const ids = [...new Set<string>(last.match(/F-[A-Z]+-\d{3}[a-z]?/g) ?? [])];
-      const text = sys.includes('single-best-answer') ? JSON.stringify({ mcqs: ids.slice(0, 2).map((id, i) => ({ stem: `Mock question ${i + 1}: which statement matches the verified note?`, options: { A: `Option one ${i}`, B: `Option two ${i}`, C: `Option three ${i}`, D: `Option four ${i}` }, key: 'B', explanation: `Option two is right [${id}].`, fact_ids: [id] })) })
-        : sys.includes('disputed exam item') ? '**Side 1:** The printed key, supported by the key line.\n**Side 2:** The blind answer, supported by the note.\n**Why it is unresolved:** The stem lacks detail.\n**For the exam:** Learn both positions.'
-        : last.includes('Explain fact') ? `**Why it matters:** A classic silhouette sign [${ids[0]}].\n**How it is examined:** Usually as a radiograph MCQ.\n**Memory hook:** Middle lobe hugs the heart.\n**Related:** [${ids[1]}] [${ids[2]}]`
-        : `Here is what your notes say:\n\n- **First point** from the notes [${ids[0]}]\n- Second point [${ids[1]}]\n\nOpen the cited facts before you rely on this.`;
+      const text = sys.includes('single-best-answer')
+        ? JSON.stringify({
+            mcqs: ids.slice(0, 2).map((id, i) => ({
+              stem: `Mock question ${i + 1}: which statement matches the verified note?`,
+              options: { A: `Option one ${i}`, B: `Option two ${i}`, C: `Option three ${i}`, D: `Option four ${i}` },
+              key: 'B',
+              explanation: `Option two is right [${id}].`,
+              fact_ids: [id],
+            })),
+          })
+        : sys.includes('disputed exam item')
+          ? '**Side 1:** The printed key, supported by the key line.\n**Side 2:** The blind answer, supported by the note.\n**Why it is unresolved:** The stem lacks detail.\n**For the exam:** Learn both positions.'
+          : last.includes('Explain fact')
+            ? `**Why it matters:** A classic silhouette sign [${ids[0]}].\n**How it is examined:** Usually as a radiograph MCQ.\n**Memory hook:** Middle lobe hugs the heart.\n**Related:** [${ids[1]}] [${ids[2]}]`
+            : `Here is what your notes say:\n\n- **First point** from the notes [${ids[0]}]\n- Second point [${ids[1]}]\n\nOpen the cited facts before you rely on this.`;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const p of text.match(/[\s\S]{1,6}/g)!) {
         if (res.destroyed) return;
@@ -75,7 +114,9 @@ test.describe('without an AI key', () => {
     const explain = page.getByRole('button', { name: 'Explain this fact' });
     await explain.click();
     await expect(explain).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('region', { name: 'AI explanation' }).getByText('AI is not configured on this server.')).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'AI explanation' }).getByText('AI is not configured on this server.'),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Close explanation' }).click();
     await expect(explain).toHaveAttribute('aria-expanded', 'false');
 
@@ -95,14 +136,23 @@ test.describe('without an AI key', () => {
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().scrollIntoViewIfNeeded(); // client:visible
     await hydrated(page, 'AiDisputeSummary');
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().click();
-    await expect(page.getByRole('region', { name: 'AI summary of both sides' }).first().getByText('AI is not configured on this server.')).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'AI summary of both sides' })
+        .first()
+        .getByText('AI is not configured on this server.'),
+    ).toBeVisible();
   });
 });
 
-test('the AI practice set shows an empty state, then plays approved questions apart from the bank', async ({ page }) => {
+test('the AI practice set shows an empty state, then plays approved questions apart from the bank', async ({
+  page,
+}) => {
   const stem = `E2E approved AI question ${test.info().project.name}`;
   withDb((db) => db.prepare("DELETE FROM ai_mcqs WHERE stem LIKE 'E2E approved AI question%'").run());
-  const hadOthers = withDb((db) => (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE status = 'approved'").get() as { n: number }).n > 0);
+  const hadOthers = withDb(
+    (db) => (db.prepare("SELECT COUNT(*) n FROM ai_mcqs WHERE status = 'approved'").get() as { n: number }).n > 0,
+  );
   await page.goto('/practice');
   const card = page.getByRole('link', { name: /AI practice set/ });
   await expect(card).toBeVisible();
@@ -111,12 +161,33 @@ test('the AI practice set shows an empty state, then plays approved questions ap
   if (!hadOthers) await expect(page.getByRole('heading', { name: 'No approved AI questions yet' })).toBeVisible();
   await noHorizontalScroll(page);
 
-  const id = withDb((db) => Number(db.prepare("INSERT INTO ai_mcqs (created_by, topic_slug, fact_ids, stem, options, key, explanation, status, created_at) VALUES (NULL, 'lobe-collapse-silhouette-signs', ?, ?, ?, 'B', ?, 'approved', ?)")
-    .run(JSON.stringify([FACT]), stem, JSON.stringify({ A: 'Left heart border', B: 'Right heart border', C: 'Aortic knob', D: 'Left hemidiaphragm' }), `It silhouettes the right atrium [${FACT}].`, Date.now()).lastInsertRowid));
+  const id = withDb((db) =>
+    Number(
+      db
+        .prepare(
+          "INSERT INTO ai_mcqs (created_by, topic_slug, fact_ids, stem, options, key, explanation, status, created_at) VALUES (NULL, 'lobe-collapse-silhouette-signs', ?, ?, ?, 'B', ?, 'approved', ?)",
+        )
+        .run(
+          JSON.stringify([FACT]),
+          stem,
+          JSON.stringify({
+            A: 'Left heart border',
+            B: 'Right heart border',
+            C: 'Aortic knob',
+            D: 'Left hemidiaphragm',
+          }),
+          `It silhouettes the right atrium [${FACT}].`,
+          Date.now(),
+        ).lastInsertRowid,
+    ),
+  );
   try {
     await page.reload();
     await hydrated(page, 'AiMcqPlayer');
-    for (let i = 0; i < 60 && !(await page.getByRole('heading', { name: stem }).isVisible()); i++) { await page.keyboard.press('ArrowRight'); await sleep(260); }
+    for (let i = 0; i < 60 && !(await page.getByRole('heading', { name: stem }).isVisible()); i++) {
+      await page.keyboard.press('ArrowRight');
+      await sleep(260);
+    }
     const q = page.locator('article').filter({ has: page.getByRole('heading', { name: stem }) });
     await expect(q.getByText('AI-generated · admin-approved')).toBeVisible();
     await q.getByRole('radio', { name: /Left heart border/ }).click();
@@ -158,7 +229,9 @@ test.describe('with a mock gateway', () => {
     await expect(page.locator('.tc-msg.is-ai a.ai-cite').first()).toBeVisible();
     const chatId = Number(new URL(page.url()).searchParams.get('c'));
     if (isMobile) await page.getByRole('button', { name: 'Your chats' }).click();
-    const scope = isMobile ? page.getByRole('dialog', { name: 'Your chats' }) : page.getByRole('complementary', { name: 'Chats' });
+    const scope = isMobile
+      ? page.getByRole('dialog', { name: 'Your chats' })
+      : page.getByRole('complementary', { name: 'Chats' });
     await scope.getByRole('button', { name: /^Rename chat: What are the signs/ }).click();
     await scope.getByLabel('Chat title').fill('Lobe collapse signs');
     await scope.getByLabel('Chat title').press('Enter');
@@ -200,7 +273,9 @@ test.describe('with a mock gateway', () => {
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().scrollIntoViewIfNeeded(); // client:visible
     await hydrated(page, 'AiDisputeSummary');
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().click();
-    await expect(page.getByRole('region', { name: 'AI summary of both sides' }).first().getByText('Learn both positions.')).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'AI summary of both sides' }).first().getByText('Learn both positions.'),
+    ).toBeVisible();
 
     await page.goto(TOPIC);
     await hydrated(page, 'AiGenerate');

@@ -7,15 +7,46 @@ import { reduced } from '../../scripts/motion';
 import type { Grounded } from '../../lib/grounding';
 import '../../styles/ai.css';
 
-export interface CiteInfo { id: string; fact: string; label: string }
-export interface Quota { used: number; cap: number }
-export interface Done { cites?: CiteInfo[]; quota?: Quota; cached?: boolean; id?: number; admin?: boolean; grounded?: Grounded; grade?: 'got' | 'partial' | 'missed' | null }
-export interface StreamResult { done?: Done; error?: string; status?: number; quota?: Quota; aborted?: boolean }
+export interface CiteInfo {
+  id: string;
+  fact: string;
+  label: string;
+}
+export interface Quota {
+  used: number;
+  cap: number;
+}
+export interface Done {
+  cites?: CiteInfo[];
+  quota?: Quota;
+  cached?: boolean;
+  id?: number;
+  admin?: boolean;
+  grounded?: Grounded;
+  grade?: 'got' | 'partial' | 'missed' | null;
+}
+export interface StreamResult {
+  done?: Done;
+  error?: string;
+  status?: number;
+  quota?: Quota;
+  aborted?: boolean;
+}
 
 /** POSTs JSON and reads the server's events ({d}, {done}, {error}). Errors before the stream come back with their HTTP status. */
-export async function streamAi(url: string, body: object, onDelta: (d: string) => void, signal?: AbortSignal): Promise<StreamResult> {
+export async function streamAi(
+  url: string,
+  body: object,
+  onDelta: (d: string) => void,
+  signal?: AbortSignal,
+): Promise<StreamResult> {
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
     if (!r.ok || !r.body || !r.headers.get('content-type')?.includes('text/event-stream')) {
       const j = await r.json().catch(() => null);
       return { error: j?.error ?? 'AI did not answer.', status: r.status, quota: j?.quota };
@@ -27,7 +58,10 @@ export async function streamAi(url: string, body: object, onDelta: (d: string) =
       if (done) break;
       buf += value;
       for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
-        const line = buf.slice(0, i).split('\n').find((l) => l.startsWith('data:'));
+        const line = buf
+          .slice(0, i)
+          .split('\n')
+          .find((l) => l.startsWith('data:'));
         buf = buf.slice(i + 2);
         if (!line) continue;
         const j = JSON.parse(line.slice(5));
@@ -43,24 +77,43 @@ export async function streamAi(url: string, body: object, onDelta: (d: string) =
 }
 
 export type Phase = 'idle' | 'wait' | 'stream' | 'done' | 'error';
-export interface StreamState { phase: Phase; text: string; done?: Done; error?: string; status?: number; quota?: Quota }
+export interface StreamState {
+  phase: Phase;
+  text: string;
+  done?: Done;
+  error?: string;
+  status?: number;
+  quota?: Quota;
+}
 /** One streamed answer at a time; a new run or unmounting aborts the previous one. */
 export function useAiStream(url: string) {
   const [s, set] = useState<StreamState>({ phase: 'idle', text: '' });
   const ac = useRef<AbortController | null>(null);
   useEffect(() => () => ac.current?.abort(), []);
-  const run = useCallback(async (body: object) => {
-    ac.current?.abort();
-    const c = (ac.current = new AbortController());
-    let text = '';
-    set({ phase: 'wait', text });
-    const r = await streamAi(url, body, (d) => { text += d; set({ phase: 'stream', text }); }, c.signal);
-    if (ac.current !== c) return r;
-    if (r.aborted) set({ phase: 'idle', text: '' }); // a stopped answer is dropped, so reopening asks again instead of showing it cut short
-    else if (r.error) set({ phase: 'error', text, error: r.error, status: r.status, quota: r.quota });
-    else set({ phase: 'done', text, done: r.done });
-    return r;
-  }, [url]);
+  const run = useCallback(
+    async (body: object) => {
+      ac.current?.abort();
+      const c = (ac.current = new AbortController());
+      let text = '';
+      set({ phase: 'wait', text });
+      const r = await streamAi(
+        url,
+        body,
+        (d) => {
+          text += d;
+          set({ phase: 'stream', text });
+        },
+        c.signal,
+      );
+      if (ac.current !== c) return r;
+      if (r.aborted)
+        set({ phase: 'idle', text: '' }); // a stopped answer is dropped, so reopening asks again instead of showing it cut short
+      else if (r.error) set({ phase: 'error', text, error: r.error, status: r.status, quota: r.quota });
+      else set({ phase: 'done', text, done: r.done });
+      return r;
+    },
+    [url],
+  );
   const stop = useCallback(() => ac.current?.abort(), []);
   return { ...s, run, stop };
 }
@@ -70,7 +123,11 @@ export function useReveal(target: string, animate: boolean) {
   const [n, setN] = useState(animate ? 0 : target.length);
   const shown = useRef(n);
   useEffect(() => {
-    if (!animate || reduced()) { shown.current = target.length; setN(target.length); return; }
+    if (!animate || reduced()) {
+      shown.current = target.length;
+      setN(target.length);
+      return;
+    }
     if (shown.current > target.length) shown.current = 0;
     let raf = 0;
     const tick = () => {
@@ -88,7 +145,8 @@ export function useReveal(target: string, animate: boolean) {
 
 const ID = /F-[A-Z]+-\d{3}[a-z]?/g;
 // Bold runs, bracketed id lists like [F-M-001, F-M-002], and bare ids.
-const INLINE = /(\*\*[^*\n]+?\*\*|\[\s*F-[A-Z]+-\d{3}[a-z]?(?:\s*[,;]\s*F-[A-Z]+-\d{3}[a-z]?)*\s*\]|\bF-[A-Z]+-\d{3}[a-z]?\b)/g;
+const INLINE =
+  /(\*\*[^*\n]+?\*\*|\[\s*F-[A-Z]+-\d{3}[a-z]?(?:\s*[,;]\s*F-[A-Z]+-\d{3}[a-z]?)*\s*\]|\bF-[A-Z]+-\d{3}[a-z]?\b)/g;
 type Block = { kind: 'p'; lines: string[] } | { kind: 'ul' | 'ol'; items: string[] };
 
 function toBlocks(text: string) {
@@ -96,17 +154,29 @@ function toBlocks(text: string) {
   let open = false;
   for (const raw of text.replace(/\r/g, '').split('\n')) {
     const line = raw.trim();
-    if (!line) { open = false; continue; }
+    if (!line) {
+      open = false;
+      continue;
+    }
     const h = line.match(/^#{1,6}\s+(.*)$/);
-    if (h) { out.push({ kind: 'p', lines: [`**${h[1].replace(/\*\*/g, '')}**`] }); open = false; continue; }
+    if (h) {
+      out.push({ kind: 'p', lines: [`**${h[1].replace(/\*\*/g, '')}**`] });
+      open = false;
+      continue;
+    }
     const m = line.match(/^(?:([-*•])|(\d{1,2})[.)])\s+(.*)$/);
     const last = out[out.length - 1];
     if (m) {
       const kind = m[1] ? 'ul' : 'ol';
-      if (last && last.kind === kind) last.items.push(m[3]); else out.push({ kind, items: [m[3]] });
+      if (last && last.kind === kind) last.items.push(m[3]);
+      else out.push({ kind, items: [m[3]] });
       open = false;
-    } else if (open && last?.kind === 'p' && !/^\*\*[^*]+\*\*/.test(line)) last.lines.push(line); // a line opening in bold ("**Label:**") starts a paragraph
-    else { out.push({ kind: 'p', lines: [line] }); open = true; }
+    } else if (open && last?.kind === 'p' && !/^\*\*[^*]+\*\*/.test(line))
+      last.lines.push(line); // a line opening in bold ("**Label:**") starts a paragraph
+    else {
+      out.push({ kind: 'p', lines: [line] });
+      open = true;
+    }
   }
   return out;
 }
@@ -116,10 +186,23 @@ function Tip({ id, info, at }: { id: string; info: CiteInfo; at: DOMRect }) {
   const below = at.top < 160;
   const left = Math.max(12, Math.min(at.left + at.width / 2 - w / 2, innerWidth - w - 12));
   return createPortal(
-    <span className="ai-tip" aria-hidden="true" style={{ width: w, left, ...(below ? { top: at.bottom + 8 } : { top: at.top - 8, transform: 'translateY(-100%)' }) }}>
-      <span className="ai-tip-k"><span className={`dot s-${info.label}`} />{id} · {info.label}</span>
+    <span
+      className="ai-tip"
+      aria-hidden="true"
+      style={{
+        width: w,
+        left,
+        ...(below ? { top: at.bottom + 8 } : { top: at.top - 8, transform: 'translateY(-100%)' }),
+      }}
+    >
+      <span className="ai-tip-k">
+        <span className={`dot s-${info.label}`} />
+        {id} · {info.label}
+      </span>
       {info.fact}
-    </span>, document.body);
+    </span>,
+    document.body,
+  );
 }
 
 /** A citation: links to the fact page and shows the fact on hover or focus. Ids the AI was not given render as plain text. */
@@ -130,20 +213,43 @@ export function Cite({ id, info, known = true }: { id: string; info?: CiteInfo; 
   useEffect(() => {
     if (!at) return;
     const off = () => setAt(null);
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') off(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') off();
+    };
     addEventListener('scroll', off, true);
     addEventListener('keydown', key);
-    return () => { removeEventListener('scroll', off, true); removeEventListener('keydown', key); };
+    return () => {
+      removeEventListener('scroll', off, true);
+      removeEventListener('keydown', key);
+    };
   }, [at]);
-  if (!known) return <span className="ai-cite is-unknown" title="Not one of the facts the AI was given">{id}</span>;
+  if (!known)
+    return (
+      <span className="ai-cite is-unknown" title="Not one of the facts the AI was given">
+        {id}
+      </span>
+    );
   const show = () => info && ref.current && setAt(ref.current.getBoundingClientRect());
   return (
     <>
-      <a ref={ref} href={`/facts/${id}`} className="ai-cite" aria-describedby={info ? desc : undefined}
-        onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}>
-        {info && <span className={`dot s-${info.label}`} aria-hidden="true" />}{id}
+      <a
+        ref={ref}
+        href={`/facts/${id}`}
+        className="ai-cite"
+        aria-describedby={info ? desc : undefined}
+        onMouseEnter={show}
+        onMouseLeave={() => setAt(null)}
+        onFocus={show}
+        onBlur={() => setAt(null)}
+      >
+        {info && <span className={`dot s-${info.label}`} aria-hidden="true" />}
+        {id}
       </a>
-      {info && <span id={desc} hidden>{info.fact}</span>}
+      {info && (
+        <span id={desc} hidden>
+          {info.fact}
+        </span>
+      )}
       {at && info && <Tip id={id} info={info} at={at} />}
     </>
   );
@@ -152,15 +258,28 @@ export function Cite({ id, info, known = true }: { id: string; info?: CiteInfo; 
 function inline(s: string, cites: Map<string, CiteInfo> | null, bold = true): ReactNode[] {
   return s.split(INLINE).map((part, i) => {
     if (!part) return null;
-    if (bold && part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{inline(part.slice(2, -2), cites, false)}</strong>;
+    if (bold && part.startsWith('**') && part.endsWith('**') && part.length > 4)
+      return <strong key={i}>{inline(part.slice(2, -2), cites, false)}</strong>;
     if (/^\[?\s*F-/.test(part) && (part.startsWith('[') || /^F-[A-Z]+-\d{3}[a-z]?$/.test(part)))
-      return (part.match(ID) ?? []).map((id) => <Cite key={`${i}-${id}`} id={id} info={cites?.get(id)} known={!cites || cites.has(id)} />);
+      return (part.match(ID) ?? []).map((id) => (
+        <Cite key={`${i}-${id}`} id={id} info={cites?.get(id)} known={!cites || cites.has(id)} />
+      ));
     return part;
   });
 }
 
 /** AI text with light formatting. `cites` null while streaming (every id links); afterwards only the returned cites do. */
-export function AiText({ text, cites = null, caret = false, className = '' }: { text: string; cites?: CiteInfo[] | null; caret?: boolean; className?: string }) {
+export function AiText({
+  text,
+  cites = null,
+  caret = false,
+  className = '',
+}: {
+  text: string;
+  cites?: CiteInfo[] | null;
+  caret?: boolean;
+  className?: string;
+}) {
   const map = cites ? new Map(cites.map((c) => [c.id, c])) : null;
   const blocks = toBlocks(text);
   const end = caret ? <span className="ai-caret" aria-hidden="true" /> : null;
@@ -169,16 +288,45 @@ export function AiText({ text, cites = null, caret = false, className = '' }: { 
     <div className={`ai-prose ${className}`}>
       {blocks.map((b, i) => {
         const tail = i === blocks.length - 1 ? end : null;
-        if (b.kind === 'p') return <p key={i}>{b.lines.map((l, j) => <span key={j}>{j > 0 && <br />}{inline(l, map)}</span>)}{tail}</p>;
+        if (b.kind === 'p')
+          return (
+            <p key={i}>
+              {b.lines.map((l, j) => (
+                <span key={j}>
+                  {j > 0 && <br />}
+                  {inline(l, map)}
+                </span>
+              ))}
+              {tail}
+            </p>
+          );
         const L = b.kind;
-        return <L key={i}>{b.items.map((t, j) => <li key={j}>{inline(t, map)}{j === b.items.length - 1 && tail}</li>)}</L>;
+        return (
+          <L key={i}>
+            {b.items.map((t, j) => (
+              <li key={j}>
+                {inline(t, map)}
+                {j === b.items.length - 1 && tail}
+              </li>
+            ))}
+          </L>
+        );
       })}
     </div>
   );
 }
 
 export function Thinking({ label }: { label: string }) {
-  return <span className="ai-think"><span className="ai-dots" aria-hidden="true"><i /><i /><i /></span>{label}</span>;
+  return (
+    <span className="ai-think">
+      <span className="ai-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      {label}
+    </span>
+  );
 }
 
 export const left = (q?: Quota) => (q ? Math.max(0, q.cap - q.used) : null);
@@ -187,25 +335,76 @@ export const quotaText = (q?: Quota) => (q ? `${left(q)} of ${q.cap} AI requests
 /** How well an answer stood on the notes: cited facts, said the notes do not cover it, or neither (treat with care). */
 export function Grounding({ grounded, cites }: { grounded?: Grounded; cites?: number }) {
   if (!grounded) return null;
-  if (grounded === 'grounded') return <span className="ai-ground is-grounded" title="Every cited id is a Lightbox fact the AI was given"><CircleCheck size={12} aria-hidden="true" />Grounded on {cites ?? 0} fact{cites === 1 ? '' : 's'}</span>;
-  if (grounded === 'not-covered') return <span className="ai-ground" title="The notes do not cover this yet; check a textbook"><BookX size={12} aria-hidden="true" />Not in the notes yet</span>;
-  return <span className="ai-ground is-unsourced" title="The AI cited no Lightbox fact, so this may come from its own memory"><TriangleAlert size={12} aria-hidden="true" />No fact cited · treat with care</span>;
+  if (grounded === 'grounded')
+    return (
+      <span className="ai-ground is-grounded" title="Every cited id is a Lightbox fact the AI was given">
+        <CircleCheck size={12} aria-hidden="true" />
+        Grounded on {cites ?? 0} fact{cites === 1 ? '' : 's'}
+      </span>
+    );
+  if (grounded === 'not-covered')
+    return (
+      <span className="ai-ground" title="The notes do not cover this yet; check a textbook">
+        <BookX size={12} aria-hidden="true" />
+        Not in the notes yet
+      </span>
+    );
+  return (
+    <span
+      className="ai-ground is-unsourced"
+      title="The AI cited no Lightbox fact, so this may come from its own memory"
+    >
+      <TriangleAlert size={12} aria-hidden="true" />
+      No fact cited · treat with care
+    </span>
+  );
 }
 
 /** Thumbs up/down for an AI answer. Pressing the same thumb again clears the vote. */
-export function Thumbs({ kind, refId, initial = 0 }: { kind: 'tutor' | 'explain' | 'mistake' | 'aid' | 'coach'; refId: string; initial?: -1 | 0 | 1 }) {
+export function Thumbs({
+  kind,
+  refId,
+  initial = 0,
+}: {
+  kind: 'tutor' | 'explain' | 'mistake' | 'aid' | 'coach';
+  refId: string;
+  initial?: -1 | 0 | 1;
+}) {
   const [vote, setVote] = useState(initial);
   useEffect(() => setVote(initial), [initial, refId]);
   const send = async (v: -1 | 1) => {
-    const next = vote === v ? 0 : v, prev = vote;
+    const next = vote === v ? 0 : v,
+      prev = vote;
     setVote(next);
-    const r = await fetch('/api/ai/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, ref: refId, vote: next }) }).catch(() => null);
+    const r = await fetch('/api/ai/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, ref: refId, vote: next }),
+    }).catch(() => null);
     if (!r?.ok) setVote(prev);
   };
   return (
     <span className="ai-thumbs" role="group" aria-label="Was this helpful?">
-      <button type="button" className="ai-thumb" aria-pressed={vote === 1} title="Helpful" aria-label="Helpful" onClick={() => send(1)}><ThumbsUp size={14} aria-hidden="true" /></button>
-      <button type="button" className="ai-thumb is-down" aria-pressed={vote === -1} title="Not helpful or wrong" aria-label="Not helpful" onClick={() => send(-1)}><ThumbsDown size={14} aria-hidden="true" /></button>
+      <button
+        type="button"
+        className="ai-thumb"
+        aria-pressed={vote === 1}
+        title="Helpful"
+        aria-label="Helpful"
+        onClick={() => send(1)}
+      >
+        <ThumbsUp size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="ai-thumb is-down"
+        aria-pressed={vote === -1}
+        title="Not helpful or wrong"
+        aria-label="Not helpful"
+        onClick={() => send(-1)}
+      >
+        <ThumbsDown size={14} aria-hidden="true" />
+      </button>
     </span>
   );
 }
@@ -216,15 +415,25 @@ export function AiState({ status, error, onRetry }: { status?: number; error?: s
     return (
       <div className="ai-state" role="status">
         <PlugZap size={18} className="text-signal" aria-hidden="true" />
-        <span><strong>AI is not configured on this server.</strong>Everything else in Lightbox works as usual. Ask an admin to add the AI key.</span>
+        <span>
+          <strong>AI is not configured on this server.</strong>Everything else in Lightbox works as usual. Ask an admin
+          to add the AI key.
+        </span>
       </div>
     );
   }
   return (
     <div className="ai-state is-bad" role="alert">
       <CircleAlert size={18} aria-hidden="true" />
-      <span className="min-w-0 flex-1"><strong>{error || 'AI did not answer.'}</strong>{status === 429 && 'Limits keep the AI fair for the whole class.'}</span>
-      {onRetry && status !== 429 && <button type="button" className="btn btn-sm shrink-0" onClick={onRetry}>Try again</button>}
+      <span className="min-w-0 flex-1">
+        <strong>{error || 'AI did not answer.'}</strong>
+        {status === 429 && 'Limits keep the AI fair for the whole class.'}
+      </span>
+      {onRetry && status !== 429 && (
+        <button type="button" className="btn btn-sm shrink-0" onClick={onRetry}>
+          Try again
+        </button>
+      )}
     </div>
   );
 }

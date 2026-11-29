@@ -23,10 +23,15 @@ async function backupOnce() {
 }
 
 const untilThree = () => {
-  const local = Date.now() + TZ, day = 86_400_000;
+  const local = Date.now() + TZ,
+    day = 86_400_000;
   const next = Math.floor(local / day) * day + 3 * 3_600_000;
   return (next > local ? next : next + day) - local;
 };
 
 if (process.argv.includes('--once')) await backupOnce();
-else for (;;) { await new Promise((r) => setTimeout(r, untilThree())); await backupOnce().catch((e) => console.error('backup failed', e)); }
+else
+  for (;;) {
+    await new Promise((r) => setTimeout(r, untilThree()));
+    await backupOnce().catch((e) => console.error('backup failed', e));
+  }

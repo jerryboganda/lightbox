@@ -4,7 +4,13 @@ import { db, now } from './server/db';
 import { errorText, log, observe } from './server/log';
 import { startReminders } from './server/push';
 
-const PUBLIC = [/^\/login$/, /^\/api\/auth\/login$/, /^\/api\/health$/, /^\/_astro\//, /^\/(favicon|manifest|sw\.js|icons\/|offline)/];
+const PUBLIC = [
+  /^\/login$/,
+  /^\/api\/auth\/login$/,
+  /^\/api\/health$/,
+  /^\/_astro\//,
+  /^\/(favicon|manifest|sw\.js|icons\/|offline)/,
+];
 const MUST_CHANGE_OK = [/^\/account/, /^\/api\/auth\//];
 const SECURITY: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
@@ -12,14 +18,18 @@ const SECURITY: Record<string, string> = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'X-Robots-Tag': 'noindex, nofollow',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
 };
 
 let booted: Promise<void> | null = null;
 const lastSeen = new Map<number, number>();
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
-  if (!booted) { booted = bootstrapAdmin(); startReminders(); }
+  if (!booted) {
+    booted = bootstrapAdmin();
+    startReminders();
+  }
   await booted;
   const path = ctx.url.pathname;
   const user = readSession(ctx.cookies.get(COOKIE)?.value);
@@ -35,7 +45,13 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
       lastSeen.set(user.id, now());
       db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
     }
-    ctx.cookies.set(COOKIE, ctx.cookies.get(COOKIE)!.value, { httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', path: '/', expires: new Date(user.expiresAt) });
+    ctx.cookies.set(COOKIE, ctx.cookies.get(COOKIE)!.value, {
+      httpOnly: true,
+      secure: import.meta.env.PROD,
+      sameSite: 'lax',
+      path: '/',
+      expires: new Date(user.expiresAt),
+    });
   }
 
   if (!PUBLIC.some((r) => r.test(path))) {
@@ -48,7 +64,9 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
       return done(ctx.redirect('/account?first=1'));
     }
     if ((path.startsWith('/admin') || path.startsWith('/api/admin')) && user.role !== 'admin') {
-      return done(path.startsWith('/api/') ? Response.json({ error: 'Admins only.' }, { status: 403 }) : ctx.redirect('/'));
+      return done(
+        path.startsWith('/api/') ? Response.json({ error: 'Admins only.' }, { status: 403 }) : ctx.redirect('/'),
+      );
     }
   }
   if (path.startsWith('/_astro/') || path.startsWith('/icons/')) return done(await next());
@@ -58,8 +76,17 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   try {
     res = await next();
   } catch (e) {
-    log('error', 'exception', { route: `${ctx.request.method} ${route}`, message: errorText(e), userId: user?.id ?? null });
-    res = path.startsWith('/api/') ? Response.json({ error: 'Something went wrong. Try again.' }, { status: 500 }) : new Response('Something went wrong. Try again.', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    log('error', 'exception', {
+      route: `${ctx.request.method} ${route}`,
+      message: errorText(e),
+      userId: user?.id ?? null,
+    });
+    res = path.startsWith('/api/')
+      ? Response.json({ error: 'Something went wrong. Try again.' }, { status: 500 })
+      : new Response('Something went wrong. Try again.', {
+          status: 500,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
   }
   observe(route, ctx.request.method, res.status, performance.now() - t0, user?.id ?? null);
   return done(res);

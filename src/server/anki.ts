@@ -4,7 +4,12 @@ import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import zlib from 'node:zlib';
 
-export interface AnkiNote { guid: string; fields: [front: string, back: string, source: string, status: string, fact: string]; sort: string; tags: string[] }
+export interface AnkiNote {
+  guid: string;
+  fields: [front: string, back: string, source: string, status: string, fact: string];
+  sort: string;
+  tags: string[];
+}
 
 export const MODEL_ID = 1_760_000_000_001; // fixed so re-imports reuse the note type and update notes by guid
 const FIELDS = ['Front', 'Back', 'Source', 'Status', 'Fact'];
@@ -51,42 +56,111 @@ export const checksum = (plain: string) => parseInt(sha1(plain).slice(0, 8), 16)
 export const deckId = (name: string) => parseInt(sha1(`deck:${name}`).slice(0, 12), 16) + 2;
 
 const deck = (id: number, name: string, desc: string, mod: number) => ({
-  id, name, desc, mod, usn: -1, conf: 1, dyn: 0, collapsed: false, browserCollapsed: false, extendNew: 10, extendRev: 50,
-  newToday: [0, 0], revToday: [0, 0], lrnToday: [0, 0], timeToday: [0, 0],
+  id,
+  name,
+  desc,
+  mod,
+  usn: -1,
+  conf: 1,
+  dyn: 0,
+  collapsed: false,
+  browserCollapsed: false,
+  extendNew: 10,
+  extendRev: 50,
+  newToday: [0, 0],
+  revToday: [0, 0],
+  lrnToday: [0, 0],
+  timeToday: [0, 0],
 });
 
 /** Builds the .apkg bytes in memory (no temp files). */
 export function buildApkg(deckName: string, deckDesc: string, notes: AnkiNote[], t = Date.now()) {
-  const s = Math.floor(t / 1000), did = deckId(deckName);
+  const s = Math.floor(t / 1000),
+    did = deckId(deckName);
   const model = {
-    id: MODEL_ID, name: 'Lightbox (verified card)', type: 0, mod: s, usn: -1, sortf: 0, did, tags: [], vers: [], req: [[0, 'any', [0]]],
+    id: MODEL_ID,
+    name: 'Lightbox (verified card)',
+    type: 0,
+    mod: s,
+    usn: -1,
+    sortf: 0,
+    did,
+    tags: [],
+    vers: [],
+    req: [[0, 'any', [0]]],
     flds: FIELDS.map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: 'Arial', size: 20, media: [] })),
     tmpls: [{ name: 'Card 1', ord: 0, qfmt: QFMT, afmt: AFMT, bqfmt: '', bafmt: '', did: null }],
-    css: CSS, latexsvg: false, latexPost: '\\end{document}',
-    latexPre: '\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amssymb,amsmath}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0in}\n\\begin{document}\n',
+    css: CSS,
+    latexsvg: false,
+    latexPost: '\\end{document}',
+    latexPre:
+      '\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amssymb,amsmath}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0in}\n\\begin{document}\n',
   };
-  const conf = { activeDecks: [did], curDeck: did, newSpread: 0, collapseTime: 1200, timeLim: 0, estTimes: true, dueCounts: true, curModel: String(MODEL_ID), nextPos: notes.length + 1, sortType: 'noteFld', sortBackwards: false, addToCur: true };
-  const dconf = { 1: {
-    id: 1, name: 'Default', mod: 0, usn: 0, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false,
-    new: { bury: true, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 7], order: 1, perDay: 20, separate: true },
-    rev: { bury: true, ease4: 1.3, fuzz: 0.05, ivlFct: 1, maxIvl: 36500, minSpace: 1, perDay: 200 },
-    lapse: { delays: [10], leechAction: 0, leechFails: 8, minInt: 1, mult: 0 },
-  } };
+  const conf = {
+    activeDecks: [did],
+    curDeck: did,
+    newSpread: 0,
+    collapseTime: 1200,
+    timeLim: 0,
+    estTimes: true,
+    dueCounts: true,
+    curModel: String(MODEL_ID),
+    nextPos: notes.length + 1,
+    sortType: 'noteFld',
+    sortBackwards: false,
+    addToCur: true,
+  };
+  const dconf = {
+    1: {
+      id: 1,
+      name: 'Default',
+      mod: 0,
+      usn: 0,
+      maxTaken: 60,
+      autoplay: true,
+      timer: 0,
+      replayq: true,
+      dyn: false,
+      new: { bury: true, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 7], order: 1, perDay: 20, separate: true },
+      rev: { bury: true, ease4: 1.3, fuzz: 0.05, ivlFct: 1, maxIvl: 36500, minSpace: 1, perDay: 200 },
+      lapse: { delays: [10], leechAction: 0, leechFails: 8, minInt: 1, mult: 0 },
+    },
+  };
   const decks = { 1: deck(1, 'Default', '', s), [did]: deck(did, deckName, deckDesc, s) };
 
   const col = new Database(':memory:');
   try {
     col.exec(SCHEMA);
-    col.prepare('INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, ?)')
-      .run(Math.floor(t / 86_400_000) * 86_400, t, t, JSON.stringify(conf), JSON.stringify({ [MODEL_ID]: model }), JSON.stringify(decks), JSON.stringify(dconf), '{}');
+    col
+      .prepare('INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, ?)')
+      .run(
+        Math.floor(t / 86_400_000) * 86_400,
+        t,
+        t,
+        JSON.stringify(conf),
+        JSON.stringify({ [MODEL_ID]: model }),
+        JSON.stringify(decks),
+        JSON.stringify(dconf),
+        '{}',
+      );
     const note = col.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')");
     const card = col.prepare("INSERT INTO cards VALUES (?, ?, ?, 0, ?, -1, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, '')");
-    col.transaction(() => notes.forEach((n, i) => {
-      note.run(t + i, n.guid, MODEL_ID, s, ` ${n.tags.join(' ')} `, n.fields.join('\x1f'), n.sort, checksum(n.sort));
-      card.run(t + i, t + i, did, s, i + 1);
-    }))();
-    return zip([['collection.anki2', col.serialize()], ['media', Buffer.from('{}')]], t);
-  } finally { col.close(); }
+    col.transaction(() =>
+      notes.forEach((n, i) => {
+        note.run(t + i, n.guid, MODEL_ID, s, ` ${n.tags.join(' ')} `, n.fields.join('\x1f'), n.sort, checksum(n.sort));
+        card.run(t + i, t + i, did, s, i + 1);
+      }),
+    )();
+    return zip(
+      [
+        ['collection.anki2', col.serialize()],
+        ['media', Buffer.from('{}')],
+      ],
+      t,
+    );
+  } finally {
+    col.close();
+  }
 }
 
 /** Minimal deflate zip writer (no zip64; fine for a few MB). */
@@ -94,20 +168,47 @@ export function zip(files: [string, Buffer][], t = Date.now()) {
   const d = new Date(t);
   const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
   const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
-  const local: Buffer[] = [], central: Buffer[] = [];
+  const local: Buffer[] = [],
+    central: Buffer[] = [];
   let off = 0;
   for (const [name, data] of files) {
-    const n = Buffer.from(name, 'utf8'), z = zlib.deflateRawSync(data), crc = zlib.crc32(data);
+    const n = Buffer.from(name, 'utf8'),
+      z = zlib.deflateRawSync(data),
+      crc = zlib.crc32(data);
     const h = Buffer.alloc(30);
-    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8); h.writeUInt16LE(time, 10); h.writeUInt16LE(date, 12);
-    h.writeUInt32LE(crc, 14); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26);
+    h.writeUInt32LE(0x04034b50, 0);
+    h.writeUInt16LE(20, 4);
+    h.writeUInt16LE(0x0800, 6);
+    h.writeUInt16LE(8, 8);
+    h.writeUInt16LE(time, 10);
+    h.writeUInt16LE(date, 12);
+    h.writeUInt32LE(crc, 14);
+    h.writeUInt32LE(z.length, 18);
+    h.writeUInt32LE(data.length, 22);
+    h.writeUInt16LE(n.length, 26);
     const c = Buffer.alloc(46);
-    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10); c.writeUInt16LE(time, 12); c.writeUInt16LE(date, 14);
-    c.writeUInt32LE(crc, 16); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
-    local.push(h, n, z); central.push(c, n);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt16LE(0x0800, 8);
+    c.writeUInt16LE(8, 10);
+    c.writeUInt16LE(time, 12);
+    c.writeUInt16LE(date, 14);
+    c.writeUInt32LE(crc, 16);
+    c.writeUInt32LE(z.length, 20);
+    c.writeUInt32LE(data.length, 24);
+    c.writeUInt16LE(n.length, 28);
+    c.writeUInt32LE(off, 42);
+    local.push(h, n, z);
+    central.push(c, n);
     off += 30 + n.length + z.length;
   }
-  const cd = Buffer.concat(central), end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  const cd = Buffer.concat(central),
+    end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12);
+  end.writeUInt32LE(off, 16);
   return Buffer.concat([...local, cd, end]);
 }

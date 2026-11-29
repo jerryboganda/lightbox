@@ -5,7 +5,13 @@ import fs from 'node:fs';
 // Exports: Anki/CSV decks from the library, a collection and a system page; "download my data"; offline manifest.
 // Runs once per project against one shared database, so tests create and clean up their own state.
 const hydrated = (page: Page, name: string) =>
-  page.waitForFunction((n) => [...document.querySelectorAll('astro-island')].some((i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr')), name);
+  page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll('astro-island')].some(
+        (i) => i.getAttribute('component-url')?.includes(n) && !i.hasAttribute('ssr'),
+      ),
+    name,
+  );
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 const del = (page: Page, url: string) => page.request.delete(url, { headers: { 'content-type': 'application/json' } });
@@ -60,7 +66,9 @@ test('an empty personal deck explains itself and cannot be downloaded', async ({
 
 test('export a collection to Anki from its page', async ({ page }) => {
   const anki = (await (await page.request.get('/api/data/anki')).json()) as { factId: string }[];
-  const res = await page.request.post('/api/collections', { data: { name: 'E2E export deck', item: { type: 'fact', id: anki[0].factId } } });
+  const res = await page.request.post('/api/collections', {
+    data: { name: 'E2E export deck', item: { type: 'fact', id: anki[0].factId } },
+  });
   const { id } = await res.json();
   try {
     await page.goto(`/library/c/${id}`);
@@ -101,12 +109,25 @@ test('download my data as JSON from the account page', async ({ page }) => {
   expect(file.name).toMatch(/^lightbox-e2e-\d{4}-\d{2}-\d{2}\.json$/);
   const data = JSON.parse(file.body.toString('utf8'));
   expect(data.profile.username).toBe('e2e');
-  expect(Object.keys(data)).toEqual(expect.arrayContaining(['marks', 'collections', 'notes', 'highlights', 'cards', 'goals', 'exams', 'mcqAttempts', 'studySessions']));
+  expect(Object.keys(data)).toEqual(
+    expect.arrayContaining([
+      'marks',
+      'collections',
+      'notes',
+      'highlights',
+      'cards',
+      'goals',
+      'exams',
+      'mcqAttempts',
+      'studySessions',
+    ]),
+  );
   expect(file.body.toString('utf8')).not.toMatch(/password|"sessions?"/i);
 });
 
 test('export endpoints validate the scope and never cache', async ({ page }) => {
-  for (const s of ['nope', 'system:__proto__', 'collection:abc', 'collection:99999999']) expect((await page.request.get(`/api/export/anki?scope=${s}`)).status()).toBe(404);
+  for (const s of ['nope', 'system:__proto__', 'collection:abc', 'collection:99999999'])
+    expect((await page.request.get(`/api/export/anki?scope=${s}`)).status()).toBe(404);
   const r = await page.request.get('/api/export/cards.csv?scope=system:breast');
   expect(r.headers()['cache-control']).toBe('no-store');
   expect(r.headers()['content-disposition']).toBe('attachment; filename="lightbox-system-breast.csv"');
@@ -115,14 +136,22 @@ test('export endpoints validate the scope and never cache', async ({ page }) => 
 test('the app manifest offers shortcuts and the service worker skips API routes', async ({ page }) => {
   const m = await (await page.request.get('/manifest.webmanifest')).json();
   expect(m.categories).toEqual(['education', 'medical']);
-  expect(m.shortcuts.map((s: { url: string }) => s.url)).toEqual(['/practice/cards', '/practice/builder?mode=exam', '/tutor', '/library']);
+  expect(m.shortcuts.map((s: { url: string }) => s.url)).toEqual([
+    '/practice/cards',
+    '/practice/builder?mode=exam',
+    '/tutor',
+    '/library',
+  ]);
   const sw = await (await page.request.get('/sw.js')).text();
   expect(sw).toContain("!p.startsWith('/api/')");
   for (const p of ['/offline', '/icons/icon-512.png']) expect(sw).toContain(`'${p}'`);
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const [path, trigger] of [['/library', 'Export to Anki'], ['/study/chest', 'Anki deck']] as const) {
+  for (const [path, trigger] of [
+    ['/library', 'Export to Anki'],
+    ['/study/chest', 'Anki deck'],
+  ] as const) {
     test(`export dialog on ${path} has no serious accessibility issues (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(path);
@@ -130,7 +159,15 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.waitForTimeout(500);
       const r = await new AxeBuilder({ page }).include('dialog[open]').analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-      expect(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      expect(
+        bad.map(
+          (v) =>
+            `${v.id}: ${v.nodes
+              .slice(0, 3)
+              .map((n) => n.target.join(' '))
+              .join(', ')}`,
+        ),
+      ).toEqual([]);
     });
   }
   test(`library and account pages with export actions pass axe (${scheme})`, async ({ page }) => {
@@ -140,7 +177,15 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.waitForTimeout(900);
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-      expect(bad.map((v) => `${path} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      expect(
+        bad.map(
+          (v) =>
+            `${path} ${v.id}: ${v.nodes
+              .slice(0, 3)
+              .map((n) => n.target.join(' '))
+              .join(', ')}`,
+        ),
+      ).toEqual([]);
     }
   });
 }

@@ -3,6 +3,7 @@ import App from '../../layouts/App.astro';
 import McqPlayer from '../../components/islands/McqPlayer';
 import '../../styles/practice.css';
 ---
+
 <App title="MCQs" crumbs={[{ label: 'Practice', href: '/practice' }]}>
   <McqPlayer client:load />
 </App>

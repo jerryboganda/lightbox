@@ -2,13 +2,39 @@ import { describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { recordAttempt } from '../../src/server/progress';
-import { createExam, createToacs, finish, itemsOf, load, own, parseBuild, playerItems, pool, recent, results, retake, saveAnswer, toacsStations, mcqByQid } from '../../src/server/exams';
+import {
+  createExam,
+  createToacs,
+  finish,
+  itemsOf,
+  load,
+  own,
+  parseBuild,
+  playerItems,
+  pool,
+  recent,
+  results,
+  retake,
+  saveAnswer,
+  toacsStations,
+  mcqByQid,
+} from '../../src/server/exams';
 import { matcher } from '../../src/lib/quiz';
 import { factById } from '../../src/lib/data';
 
-const user = async (name: string) => { await createUser(null, name, name, 'member'); return (db.prepare('SELECT id FROM users WHERE username = ?').get(name) as any).id as number; };
-const build = (o: object) => { const b = parseBuild({ mode: 'quiz', count: 5, filters: {}, ...o }); if (typeof b === 'string') throw new Error(b); return b; };
-const attempts = (uid: number, source: string) => db.prepare('SELECT qid, choice, correct, ms FROM mcq_attempts WHERE user_id = ? AND source = ?').all(uid, source) as any[];
+const user = async (name: string) => {
+  await createUser(null, name, name, 'member');
+  return (db.prepare('SELECT id FROM users WHERE username = ?').get(name) as any).id as number;
+};
+const build = (o: object) => {
+  const b = parseBuild({ mode: 'quiz', count: 5, filters: {}, ...o });
+  if (typeof b === 'string') throw new Error(b);
+  return b;
+};
+const attempts = (uid: number, source: string) =>
+  db
+    .prepare('SELECT qid, choice, correct, ms FROM mcq_attempts WHERE user_id = ? AND source = ?')
+    .all(uid, source) as any[];
 
 describe('question pool', () => {
   it('keeps only answerable MCQs and gives each a known system', () => {
@@ -19,12 +45,24 @@ describe('question pool', () => {
 
   it('filters by paper, status union and history', () => {
     const mine = { answered: [pool[0].qid], wrong: [pool[0].qid], marked: [pool[1].qid] };
-    expect(pool.filter(matcher({ papers: ['FEB2025'], systems: [], status: [], history: 'any' }, mine)).every((p) => p.paper === 'FEB2025')).toBe(true);
-    const disputedOrNoKey = pool.filter(matcher({ papers: [], systems: [], status: ['disputed', 'nokey'], history: 'any' }, mine));
+    expect(
+      pool
+        .filter(matcher({ papers: ['FEB2025'], systems: [], status: [], history: 'any' }, mine))
+        .every((p) => p.paper === 'FEB2025'),
+    ).toBe(true);
+    const disputedOrNoKey = pool.filter(
+      matcher({ papers: [], systems: [], status: ['disputed', 'nokey'], history: 'any' }, mine),
+    );
     expect(disputedOrNoKey.every((p) => p.disputed || !p.keyed)).toBe(true);
-    expect(pool.filter(matcher({ papers: [], systems: [], status: [], history: 'wrong' }, mine)).map((p) => p.qid)).toEqual([pool[0].qid]);
-    expect(pool.filter(matcher({ papers: [], systems: [], status: [], history: 'marked' }, mine)).map((p) => p.qid)).toEqual([pool[1].qid]);
-    expect(pool.filter(matcher({ papers: [], systems: [], status: [], history: 'unanswered' }, mine))).toHaveLength(pool.length - 1);
+    expect(
+      pool.filter(matcher({ papers: [], systems: [], status: [], history: 'wrong' }, mine)).map((p) => p.qid),
+    ).toEqual([pool[0].qid]);
+    expect(
+      pool.filter(matcher({ papers: [], systems: [], status: [], history: 'marked' }, mine)).map((p) => p.qid),
+    ).toEqual([pool[1].qid]);
+    expect(pool.filter(matcher({ papers: [], systems: [], status: [], history: 'unanswered' }, mine))).toHaveLength(
+      pool.length - 1,
+    );
   });
 });
 
@@ -36,7 +74,15 @@ describe('builder input', () => {
     expect(parseBuild({ mode: 'quiz', count: 1e6 })).toBeTypeOf('string');
     expect(parseBuild({ mode: 'exam', count: 5, perQuestion: 2 })).toBeTypeOf('string');
     expect(parseBuild({ mode: 'exam', count: 5, timing: 'total', totalMinutes: 9999 })).toBeTypeOf('string');
-    const b = build({ filters: { papers: ['FEB2025', 'NOPE', 3], systems: ['chest', '<script>'], status: ['keyed', 'x'], history: 'drop table' }, title: 'a\u0000b'.repeat(60) });
+    const b = build({
+      filters: {
+        papers: ['FEB2025', 'NOPE', 3],
+        systems: ['chest', '<script>'],
+        status: ['keyed', 'x'],
+        history: 'drop table',
+      },
+      title: 'a\u0000b'.repeat(60),
+    });
     expect(b.filters).toEqual({ papers: ['FEB2025'], systems: ['chest'], status: ['keyed'], history: 'any' });
     expect(b.title.length).toBeLessThanOrEqual(80);
     expect(b.title).not.toMatch(/\u0000/);
@@ -46,12 +92,22 @@ describe('builder input', () => {
 describe('exam sessions', () => {
   it('builds a timed exam, autosaves, and scores only keyed items at the end', async () => {
     const uid = await user('examiner');
-    const id = createExam(uid, build({ mode: 'exam', count: 6, perQuestion: 60, shuffleOptions: true, filters: { papers: ['FEB2025'], status: ['keyed'] } })) as number;
+    const id = createExam(
+      uid,
+      build({
+        mode: 'exam',
+        count: 6,
+        perQuestion: 60,
+        shuffleOptions: true,
+        filters: { papers: ['FEB2025'], status: ['keyed'] },
+      }),
+    ) as number;
     const e = own(uid, id)!;
     expect(e.time_limit).toBe(360);
     const items = itemsOf(e);
     expect(items).toHaveLength(6);
-    for (const it of items) expect(it.o!.split('').sort().join('')).toBe(Object.keys(mcqByQid.get(it.q)!.options).join(''));
+    for (const it of items)
+      expect(it.o!.split('').sort().join('')).toBe(Object.keys(mcqByQid.get(it.q)!.options).join(''));
     // keys stay server-side while the exam runs
     expect(playerItems(e)[0]).not.toHaveProperty('key');
 
@@ -72,7 +128,12 @@ describe('exam sessions', () => {
     const r = results(done);
     expect(r).toMatchObject({ answered: 2, right: 1, wrong: 1, unanswered: 4, flagged: 1, unscored: 0 });
     expect(r.rows[0].ms).toBe(5000);
-    expect(attempts(uid, 'exam')).toEqual(expect.arrayContaining([expect.objectContaining({ qid: a.qid, correct: 1, ms: 5000 }), expect.objectContaining({ qid: b.qid, correct: 0 })]));
+    expect(attempts(uid, 'exam')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ qid: a.qid, correct: 1, ms: 5000 }),
+        expect.objectContaining({ qid: b.qid, correct: 0 }),
+      ]),
+    );
     expect(saveAnswer(uid, id, { item: c.qid, choice: c.key })).toMatchObject({ status: 409 });
     expect(finish(uid, id)!.score).toBe(1); // idempotent
     expect(attempts(uid, 'exam')).toHaveLength(2);
@@ -90,14 +151,17 @@ describe('exam sessions', () => {
     const q = mcqByQid.get(itemsOf(own(uid, id)!)[0].q)!;
     expect(playerItems(own(uid, id)!)[0]).toHaveProperty('key', q.key);
     expect(saveAnswer(uid, id, { item: q.qid, choice: q.key, ms: 3000 })).toEqual({ ok: true, correct: 1, key: q.key });
-    expect(saveAnswer(uid, id, { item: q.qid, choice: Object.keys(q.options).find((k) => k !== q.key)! })).toMatchObject({ status: 409 });
+    expect(
+      saveAnswer(uid, id, { item: q.qid, choice: Object.keys(q.options).find((k) => k !== q.key)! }),
+    ).toMatchObject({ status: 409 });
     expect(attempts(uid, 'quiz')).toEqual([expect.objectContaining({ qid: q.qid, correct: 1, ms: 3000 })]);
     expect(finish(uid, id)).toMatchObject({ score: 1, total: 3 });
     expect(attempts(uid, 'quiz')).toHaveLength(1);
   });
 
   it('keeps sessions private to their owner', async () => {
-    const owner = await user('owner1'), other = await user('intruder');
+    const owner = await user('owner1'),
+      other = await user('intruder');
     const id = createExam(owner, build({ count: 2 })) as number;
     const qid = itemsOf(own(owner, id)!)[0].q;
     expect(own(other, id)).toBeUndefined();
@@ -163,7 +227,8 @@ describe('TOACS stations', () => {
     const id = createToacs(uid, 30, 30, 'IMM toacs march 2026') as number;
     const st = toacsStations(own(uid, id)!);
     expect(st).toHaveLength(30);
-    for (const s of st) for (const f of s.facts) expect(factById.get(f.id)).toMatchObject({ file: s.sourceFile, unit: s.page });
+    for (const s of st)
+      for (const f of s.facts) expect(factById.get(f.id)).toMatchObject({ file: s.sourceFile, unit: s.page });
   });
 });
 

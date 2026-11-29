@@ -384,7 +384,10 @@ function open() {
   db.pragma('busy_timeout = 5000');
   const v = db.pragma('user_version', { simple: true }) as number;
   for (let i = v; i < MIGRATIONS.length; i++) {
-    db.transaction(() => { db.exec(MIGRATIONS[i]); db.pragma(`user_version = ${i + 1}`); })();
+    db.transaction(() => {
+      db.exec(MIGRATIONS[i]);
+      db.pragma(`user_version = ${i + 1}`);
+    })();
   }
   return db;
 }
@@ -394,4 +397,6 @@ const g = globalThis as unknown as { __lbdb?: Database.Database };
 export const db = (g.__lbdb ??= open());
 export const now = () => Date.now();
 export const audit = (actorId: number | null, action: string, target = '') =>
-  db.prepare('INSERT INTO audit_log (actor_id, action, target, at) VALUES (?, ?, ?, ?)').run(actorId, action, target, now());
+  db
+    .prepare('INSERT INTO audit_log (actor_id, action, target, at) VALUES (?, ?, ?, ?)')
+    .run(actorId, action, target, now());

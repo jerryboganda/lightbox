@@ -4,7 +4,8 @@ import { ankiPackage, download, exportCards, fileStem, resolveScope } from '../.
 
 // ?scope=all | system:<key> | bookmarks | weak | mine | collection:<id>
 export const GET: APIRoute = ({ url, locals }) => {
-  const uid = locals.user!.id, s = resolveScope(uid, url.searchParams.get('scope') ?? 'all');
+  const uid = locals.user!.id,
+    s = resolveScope(uid, url.searchParams.get('scope') ?? 'all');
   if (!s) return fail('That export is not available.', 404);
   const list = exportCards(uid, s.refs);
   if (!list.length) return fail('There are no cards in this selection yet.');

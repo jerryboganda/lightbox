@@ -9,14 +9,90 @@ import unreadableJson from '../data/unreadable.json';
 import statsJson from '../data/stats.json';
 
 export type Label = 'cited' | 'agreed' | 'unchecked' | 'disputed';
-export interface Fact { id: string; file: string; unit: number; fact: string; kind: string; status: string; basis: string; label: Label; sources: string[]; sourceText: string; edition: string; accessDate: string; note: string; paperDiffers: string; topics: string[]; system: string; tag: string }
-export interface Bullet { text: string; ids: string[]; label?: Label | null }
-export interface Topic { slug: string; system: string; title: string; oneLiner: string; sections: { heading: string; bullets: Bullet[] }[] }
-export interface Card { factId: string; front: string; back: string; tags: string; sourceFile: string; page: number; evidence: string }
-export interface Mcq { qid: string; paper: string; file: string; unit: number; stem: string; options: Record<string, string>; key: string; keyEvidence: string; myAnswer: string; confidence: string; reason: string; verdict: string; basis: string; evidence: string; note: string; notBlind: boolean; notBlindReason: string }
-export interface Img { file: string; sourceFile: string; page: number; caption: string }
-export interface CoverageRow { name: string; type: string; size: number; units: number; unitKind: string; duplicateOf: string; inPilot: boolean; done: number; total: number }
-export interface PageRow { file: string; page: number; status: string; textSource: string; factCount: number; note: string }
+export interface Fact {
+  id: string;
+  file: string;
+  unit: number;
+  fact: string;
+  kind: string;
+  status: string;
+  basis: string;
+  label: Label;
+  sources: string[];
+  sourceText: string;
+  edition: string;
+  accessDate: string;
+  note: string;
+  paperDiffers: string;
+  topics: string[];
+  system: string;
+  tag: string;
+}
+export interface Bullet {
+  text: string;
+  ids: string[];
+  label?: Label | null;
+}
+export interface Topic {
+  slug: string;
+  system: string;
+  title: string;
+  oneLiner: string;
+  sections: { heading: string; bullets: Bullet[] }[];
+}
+export interface Card {
+  factId: string;
+  front: string;
+  back: string;
+  tags: string;
+  sourceFile: string;
+  page: number;
+  evidence: string;
+}
+export interface Mcq {
+  qid: string;
+  paper: string;
+  file: string;
+  unit: number;
+  stem: string;
+  options: Record<string, string>;
+  key: string;
+  keyEvidence: string;
+  myAnswer: string;
+  confidence: string;
+  reason: string;
+  verdict: string;
+  basis: string;
+  evidence: string;
+  note: string;
+  notBlind: boolean;
+  notBlindReason: string;
+}
+export interface Img {
+  file: string;
+  sourceFile: string;
+  page: number;
+  caption: string;
+}
+export interface CoverageRow {
+  name: string;
+  type: string;
+  size: number;
+  units: number;
+  unitKind: string;
+  duplicateOf: string;
+  inPilot: boolean;
+  done: number;
+  total: number;
+}
+export interface PageRow {
+  file: string;
+  page: number;
+  status: string;
+  textSource: string;
+  factCount: number;
+  note: string;
+}
 
 export const facts = factsJson as Fact[];
 export const topics = topicsJson as Topic[];
@@ -59,4 +135,9 @@ export const LABELS: Record<Label | 'edition', { text: string; hint: string }> =
 };
 
 export const isEditionClash = (f: Fact) => / vs |Paper:|Published Graf|AS PRINTED/.test(f.edition);
-export const shortFile = (name: string) => name.replace(/\.(pdf|pptx?|docx|jpe?g)$/i, '').replace(/compiled by .*$/i, '').replace(/\s+/g, ' ').trim();
+export const shortFile = (name: string) =>
+  name
+    .replace(/\.(pdf|pptx?|docx|jpe?g)$/i, '')
+    .replace(/compiled by .*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
