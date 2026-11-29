@@ -6,6 +6,7 @@ vi.mock('motion/react', async () => {
   const React = await import('react');
   return {
     AnimatePresence: ({ children }: any) => React.createElement(React.Fragment, null, children),
+    MotionConfig: ({ children }: any) => React.createElement(React.Fragment, null, children),
     motion: new Proxy({}, { get: () => (p: any) => React.createElement('div', null, p.children) }),
   };
 });

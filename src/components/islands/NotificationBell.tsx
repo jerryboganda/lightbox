@@ -5,8 +5,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Bell, BellOff, CheckCheck } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
 import { reduced } from '../../scripts/motion';
-import { ago, fullDate, safeHref, send } from '../../scripts/class';
+import { ago } from '../../lib/text';
+import { fullDate, safeHref, send } from '../../scripts/class';
 import '../../styles/class.css';
+import { calm } from './calm';
 
 type N = {
   id: number;
@@ -18,7 +20,7 @@ type N = {
   readAt: number | null;
 };
 
-export default function NotificationBell() {
+function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<N[] | null>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -212,3 +214,5 @@ function Row({ n }: { n: N }) {
     </>
   );
 }
+
+export default calm(NotificationBell);

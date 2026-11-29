@@ -2,13 +2,13 @@
 import App from '../layouts/App.astro';
 import Icon from '../components/Icon.astro';
 import { listNotifications, unreadCount } from '../server/class';
-import { dayKey, DAY } from '../server/analytics';
+import { dayKey, DAY, TIME_ZONE } from '../lib/time';
+import { safePath } from '../lib/safe-path';
 
 const uid = Astro.locals.user!.id;
 const unreadOnly = Astro.url.searchParams.get('filter') === 'unread';
 const items = listNotifications(uid, 200, unreadOnly);
 const unread = unreadCount(uid);
-const safe = (h: string | null) => (h && /^\/(?![/\\])/.test(h) ? h : null);
 const today = dayKey(Date.now()),
   yesterday = dayKey(Date.now() - DAY);
 const dayLabel = (k: string) =>
@@ -23,7 +23,7 @@ const dayLabel = (k: string) =>
           timeZone: 'UTC',
         });
 const time = (t: number) =>
-  new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' });
+  new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE });
 const groups: { day: string; items: typeof items }[] = [];
 for (const n of items) {
   const d = dayKey(n.createdAt);
@@ -81,7 +81,7 @@ const ICON: Record<string, string> = {
           </h2>
           <ul class="panel list">
             {g.items.map((n) => {
-              const href = safe(n.href);
+              const href = safePath(n.href);
               return (
                 <li class="row" data-id={n.id} data-read={n.readAt ? '' : undefined}>
                   <span class="ico" aria-hidden="true">

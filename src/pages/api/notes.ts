@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { fail, getNote, item, LIMITS, readBody, saveNote } from '../../server/personal';
+import { fail, readBody } from '../../server/http';
+import { getNote, item, LIMITS, saveNote } from '../../server/personal';
 
 // ?type=&id=
 export const GET: APIRoute = ({ locals, url }) => {

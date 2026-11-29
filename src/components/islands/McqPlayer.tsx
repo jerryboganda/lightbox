@@ -12,10 +12,14 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
-import { host, PAPERS, urls, verdictBadge } from '../../lib/quiz';
+import { host, urls } from '../../lib/text';
+import { isPlayable, PAPERS, verdictBadge, isContested } from '../../lib/quiz';
+import { fetchJson } from '../../lib/fetch-json';
 import AiMistake from './AiMistake';
+import LoadError from './LoadError';
 import Thread from './Thread';
 import Poll from './Poll';
+import { calm } from './calm';
 
 type Mcq = {
   qid: string;
@@ -51,7 +55,15 @@ const SETS = [
   ['wrong', 'Got wrong'],
 ] as const;
 
-export default function McqPlayer() {
+/** A deep link to a question the player cannot show; `href` is its paper page when the question exists. */
+export interface Missing {
+  qid: string;
+  href: string | null;
+}
+
+function McqPlayer({ missing = null }: { missing?: Missing | null }) {
+  const [gone, setGone] = useState(missing);
+  const [failed, setFailed] = useState(false);
   const [all, setAll] = useState<Mcq[] | null>(null);
   const [hist, setHist] = useState<Map<string, Attempt>>(new Map());
   // Mistakes due when the page opened; a snapshot so answering one does not pull it out from under the student.
@@ -70,32 +82,36 @@ export default function McqPlayer() {
   const shownAt = useRef(0); // time on question, sent with the attempt
   const want = useRef<string | null>(null);
 
-  useEffect(() => {
-    const mist = fetch('/api/mistakes')
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    Promise.all([
-      fetch('/api/data/mcqs').then((r) => r.json()),
-      fetch('/api/mcq/attempt').then((r) => r.json()),
-      mist,
-    ]).then(([m, h, mk]: [Mcq[], Attempt[], { items: { qid: string; due: number }[]; now: number } | null]) => {
-      setAll(m.filter((x) => Object.keys(x.options).length >= 2));
-      setHist(new Map(h.map((a) => [a.qid, a])));
-      if (mk) setDue(mk.items.filter((x) => x.due <= mk.now).map((x) => x.qid));
-      const sp = new URLSearchParams(location.search);
-      const q = sp.get('q'),
-        s = sp.get('set');
-      if (s && SETS.some(([v]) => v === s)) {
-        setSet(s);
-        setPaper('all');
-      }
-      if (q) {
-        want.current = q;
-        setSet('all');
-        setPaper('all');
-      }
-    });
+  const load = useCallback(() => {
+    setFailed(false);
+    // The mistake list only feeds one set, so the bank still opens without it.
+    const mist = fetchJson<{ items: { qid: string; due: number }[]; now: number }>('/api/mistakes').catch(() => null);
+    Promise.all([fetchJson<Mcq[]>('/api/data/mcqs'), fetchJson<Attempt[]>('/api/mcq/attempt'), mist])
+      .then(([m, h, mk]) => {
+        setAll(m.filter(isPlayable));
+        setHist(new Map(h.map((a) => [a.qid, a])));
+        if (mk) setDue(mk.items.filter((x) => x.due <= mk.now).map((x) => x.qid));
+        const sp = new URLSearchParams(location.search);
+        const q = sp.get('q'),
+          s = sp.get('set');
+        if (s && SETS.some(([v]) => v === s)) {
+          setSet(s);
+          setPaper('all');
+        }
+        if (q) {
+          want.current = q;
+          setSet('all');
+          setPaper('all');
+        }
+      })
+      .catch(() => setFailed(true));
   }, []);
+  useEffect(load, [load]);
+
+  const browse = () => {
+    setGone(null);
+    history.replaceState(history.state, '', location.pathname);
+  };
 
   const list = useMemo(() => {
     if (!all) return [];
@@ -202,6 +218,28 @@ export default function McqPlayer() {
     return () => window.removeEventListener('keydown', onKey);
   }, [m, checked, check, go]);
 
+  if (gone)
+    return (
+      <div className="panel mx-auto grid max-w-3xl place-items-center gap-2 px-6 py-14 text-center">
+        <p className="font-medium">{gone.qid} is not in the question bank</p>
+        <p className="max-w-sm text-sm text-muted">
+          {gone.href
+            ? 'The paper printed it without options, so it cannot be practised here yet.'
+            : 'It may have been removed by a content update.'}
+        </p>
+        <div className="mt-2 flex flex-wrap justify-center gap-2">
+          {gone.href && (
+            <a href={gone.href} className="btn btn-sm btn-primary">
+              Open its paper page
+            </a>
+          )}
+          <button type="button" className="btn btn-sm" onClick={browse}>
+            Browse the bank
+          </button>
+        </div>
+      </div>
+    );
+  if (failed) return <LoadError what="the questions" onRetry={load} />;
   if (!all)
     return (
       <div className="space-y-3">
@@ -418,7 +456,13 @@ export default function McqPlayer() {
                     </p>
                   )}
                   {m.key && pick && pick !== m.key && Object.hasOwn(m.options, m.key) && (
-                    <AiMistake key={`${m.qid}-${pick}`} qid={m.qid} choice={pick} keyLetter={m.key} />
+                    <AiMistake
+                      key={`${m.qid}-${pick}`}
+                      qid={m.qid}
+                      choice={pick}
+                      keyLetter={m.key}
+                      contested={isContested(m.verdict)}
+                    />
                   )}
                   {m.key && pick && pick !== m.key && (
                     <p className="text-xs text-faint">
@@ -491,3 +535,5 @@ export default function McqPlayer() {
     </div>
   );
 }
+
+export default calm(McqPlayer);

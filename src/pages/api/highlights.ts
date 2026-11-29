@@ -1,18 +1,11 @@
 import type { APIRoute } from 'astro';
-import {
-  addHighlight,
-  deleteHighlight,
-  fail,
-  intId,
-  listHighlights,
-  readBody,
-  updateHighlight,
-  validPath,
-} from '../../server/personal';
+import { addHighlight, deleteHighlight, listHighlights, updateHighlight } from '../../server/personal';
+import { fail, intId, readBody } from '../../server/http';
+import { pagePath } from '../../lib/safe-path';
 
 // ?path=/study/chest/... → highlights on that page
 export const GET: APIRoute = ({ locals, url }) => {
-  const path = validPath(url.searchParams.get('path'));
+  const path = pagePath(url.searchParams.get('path'));
   if (!path) return fail('Unknown page.');
   return Response.json(listHighlights(locals.user!.id, path), { headers: { 'cache-control': 'no-store' } });
 };

@@ -3,6 +3,7 @@
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import zlib from 'node:zlib';
+import { DAY } from '../lib/time';
 
 export interface AnkiNote {
   guid: string;
@@ -134,7 +135,7 @@ export function buildApkg(deckName: string, deckDesc: string, notes: AnkiNote[],
     col
       .prepare('INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, ?)')
       .run(
-        Math.floor(t / 86_400_000) * 86_400,
+        Math.floor(t / DAY) * 86_400,
         t,
         t,
         JSON.stringify(conf),

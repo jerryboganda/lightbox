@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, RotateCcw, Sparkles, X } from 'lucide-react';
 import { AiText, type CiteInfo } from './AiText';
+import { calm } from './calm';
 
 export interface BankItem {
   id: number;
@@ -20,7 +21,7 @@ export interface AiMcqPlayerProps {
 }
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-export default function AiMcqPlayer({ items, systems }: AiMcqPlayerProps) {
+function AiMcqPlayer({ items, systems }: AiMcqPlayerProps) {
   const [sys, setSys] = useState('all');
   const [topic, setTopic] = useState('all');
   const [i, setI] = useState(0);
@@ -304,3 +305,5 @@ export default function AiMcqPlayer({ items, systems }: AiMcqPlayerProps) {
     </div>
   );
 }
+
+export default calm(AiMcqPlayer);

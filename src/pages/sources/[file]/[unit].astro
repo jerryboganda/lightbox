@@ -18,8 +18,8 @@ import {
   unitsByFile,
   unitWord,
 } from '../../../lib/sources';
-import { inPlayer, mcqsOnPage } from '../../../server/study';
-import { noteVisit } from '../../../server/progress';
+import { isPlayable } from '../../../lib/quiz';
+import { mcqsOnPage } from '../../../server/study';
 
 const file = fileFromSlug(Astro.params.file ?? '');
 const raw = Astro.params.unit ?? '';
@@ -79,7 +79,6 @@ if (file && row) {
     ...neighbours(row),
     type: coverage.find((c) => c.name === file)?.type ?? '',
   };
-  noteVisit(Astro.locals.user!.id, 'source', Astro.url.pathname, `${short} · ${word} ${row.page}`);
 } else Astro.response.status = 404;
 const label = (p: { file: string; page: number }) =>
   `${shortFile(p.file).replace(/^WhatsApp Image /, 'Image ')} · ${unitWord(p.file).toLowerCase()} ${p.page}`;
@@ -91,7 +90,7 @@ const label = (p: { file: string; page: number }) =>
 >
   {d ? (
     <>
-      <header class="reveal" style="--i:0">
+      <header class="reveal" style="--i:0" data-visit>
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -241,7 +240,7 @@ const label = (p: { file: string; page: number }) =>
                       )}
                     </div>
                     <a href={`/facts/${f.id}`} class="group mt-2 block text-[0.9rem] leading-relaxed">
-                      <span class="transition-colors group-hover:text-accent">{f.fact}</span>
+                      <span class="longform block transition-colors group-hover:text-accent">{f.fact}</span>
                       <Icon name="ArrowUpRight" size={14} class="ml-1 inline align-[-2px] text-faint" />
                     </a>
                     {f.paperDiffers && (
@@ -306,8 +305,8 @@ const label = (p: { file: string; page: number }) =>
                 {d.mcqs.map((q) => (
                   <li>
                     <a
-                      href={inPlayer(q) ? `/practice/mcq?q=${q.qid}` : undefined}
-                      class:list={['block py-2.5', { group: inPlayer(q) }]}
+                      href={isPlayable(q) ? `/practice/mcq?q=${q.qid}` : undefined}
+                      class:list={['block py-2.5', { group: isPlayable(q) }]}
                     >
                       <span class="num text-xs text-muted">{q.qid}</span>
                       <span class="mt-0.5 line-clamp-2 block text-sm transition-colors group-hover:text-accent">

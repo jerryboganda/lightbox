@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { chatMessages, deleteChat, getChat, renameChat } from '../../../../server/ai';
-import { fail, intId, readBody } from '../../../../server/personal';
+import { fail, intId, readBody } from '../../../../server/http';
 
 export const GET: APIRoute = ({ locals, params }) => {
   const uid = locals.user!.id,

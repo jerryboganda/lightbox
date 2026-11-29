@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { createPoll, denied, isAdmin, listPolls, reply } from '../../../../server/admin';
-import { readBody } from '../../../../server/personal';
+import { createPoll, denied, isAdmin, listPolls } from '../../../../server/admin';
+import { reply, readBody } from '../../../../server/http';
 
 export const GET: APIRoute = ({ locals }) => (isAdmin(locals.user) ? reply({ polls: listPolls() }) : denied());
 

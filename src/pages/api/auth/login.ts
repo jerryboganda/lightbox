@@ -1,13 +1,12 @@
 import type { APIRoute } from 'astro';
 import { COOKIE, login } from '../../../server/auth';
-
-const safeNext = (n: string | null) => (n && n.startsWith('/') && !n.startsWith('//') ? n : '/');
+import { safePath } from '../../../lib/safe-path';
 
 export const POST: APIRoute = async ({ request, cookies, clientAddress, redirect }) => {
   const form = await request.formData().catch(() => new FormData());
   const username = String(form.get('username') || '').trim();
   const password = String(form.get('password') || '');
-  const next = safeNext(String(form.get('next') || ''));
+  const next = safePath(String(form.get('next') || '')) ?? '/';
   const back = (msg: string) =>
     redirect(
       `/login?error=${encodeURIComponent(msg)}&u=${encodeURIComponent(username)}${next !== '/' ? `&next=${encodeURIComponent(next)}` : ''}`,

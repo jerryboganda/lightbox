@@ -2,6 +2,9 @@
 import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
 import Status from '../../components/Status.astro';
+import LineDot from '../../components/LineDot.astro';
+import Legend from '../../components/Legend.astro';
+import ViewSwitch from '../../components/ViewSwitch.astro';
 import { factById, LABELS, SYSTEMS, topics, type Bullet, type Topic } from '../../lib/data';
 import { alignSections, compareWith, differentials, MAX_COMPARE, parseCompare, starterPairs } from '../../server/study';
 
@@ -158,97 +161,106 @@ const counts = (t: Topic) => {
       </section>
     </>
   ) : (
-    <div
-      class:list={['cmp reveal mt-6', { one: chosen.length === 1 }]}
-      style={`--n:${chosen.length};--i:3`}
-      data-cmp
-      tabindex="0"
-      role="region"
-      aria-label="Comparison table, scrolls sideways on small screens"
-    >
-      <div class="cmp-head">
-        {chosen.map((t) => (
-          <div class="th">
-            <div class="flex items-start gap-2">
-              <span class="min-w-0 flex-1">
-                <span class="flex items-center gap-1.5 text-xs text-muted">
-                  <Icon name={SYSTEMS[t.system]?.icon ?? 'Shapes'} size={13} />
-                  {SYSTEMS[t.system]?.label}
+    <>
+      <div class="mt-5 flex flex-wrap items-center justify-end gap-2" data-no-print>
+        <Legend />
+        <ViewSwitch />
+      </div>
+      <div
+        class:list={['cmp reveal mt-3', { one: chosen.length === 1 }]}
+        style={`--n:${chosen.length};--i:3`}
+        data-cmp
+        tabindex="0"
+        role="region"
+        aria-label="Comparison table, scrolls sideways on small screens"
+      >
+        <div class="cmp-head">
+          {chosen.map((t) => (
+            <div class="th">
+              <div class="flex items-start gap-2">
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-1.5 text-xs text-muted">
+                    <Icon name={SYSTEMS[t.system]?.icon ?? 'Shapes'} size={13} />
+                    {SYSTEMS[t.system]?.label}
+                  </span>
+                  <a
+                    href={`/study/${t.system}/${t.slug}`}
+                    class="mt-1 block font-medium leading-snug hover:text-accent"
+                  >
+                    {t.title}
+                  </a>
                 </span>
-                <a href={`/study/${t.system}/${t.slug}`} class="mt-1 block font-medium leading-snug hover:text-accent">
-                  {t.title}
+                <a
+                  href={href(chosen.filter((x) => x !== t))}
+                  class="btn btn-sm btn-ghost !h-7 !px-1.5 text-muted"
+                  aria-label={`Remove ${t.title} from the comparison`}
+                  data-no-print
+                >
+                  <Icon name="X" size={15} />
                 </a>
-              </span>
-              <a
-                href={href(chosen.filter((x) => x !== t))}
-                class="btn btn-sm btn-ghost !h-7 !px-1.5 text-muted"
-                aria-label={`Remove ${t.title} from the comparison`}
-                data-no-print
-              >
-                <Icon name="X" size={15} />
-              </a>
+              </div>
+              <p class="mt-1.5 line-clamp-2 text-sm text-muted">{t.oneLiner}</p>
+              <p class="mt-2 flex flex-wrap gap-1">
+                {counts(t).map(([l, n]) => (
+                  <span class={`badge s-${l}`}>
+                    {n} {l}
+                  </span>
+                ))}
+              </p>
             </div>
-            <p class="mt-1.5 line-clamp-2 text-sm text-muted">{t.oneLiner}</p>
-            <p class="mt-2 flex flex-wrap gap-1">
-              {counts(t).map(([l, n]) => (
-                <span class={`badge s-${l}`}>
-                  {n} {l}
-                </span>
+          ))}
+        </div>
+        {rows.map((r) => (
+          <section class="cmp-row" aria-label={r.heading}>
+            <h2 class="rh">
+              <span>{r.heading}</span>
+            </h2>
+            <div class="cells">
+              {r.cells.map((c, ci) => (
+                <div class="cell">
+                  <span class="sr-only">{chosen[ci].title}: </span>
+                  {c.length ? (
+                    <ul class="space-y-3">
+                      {c.map((b) => {
+                        const paper = b.text.startsWith('Paper differs:');
+                        return (
+                          <li class="b" data-line>
+                            <LineDot label={b.label} />
+                            <div class="min-w-0">
+                              <p class="longform">
+                                {paper ? (
+                                  <>
+                                    <span class="font-medium text-signal">Paper differs. </span>
+                                    {b.text.replace('Paper differs:', '').trim()}
+                                  </>
+                                ) : (
+                                  b.text
+                                )}
+                              </p>
+                              <div class="line-meta mt-1 flex flex-wrap items-center gap-1">
+                                <Status label={b.label} />
+                                {isDiff(b) && <span class="badge s-neutral">differential</span>}
+                                {b.ids.map((id) => (
+                                  <a href={`/facts/${id}`} class="fchip num">
+                                    {id}
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p class="text-sm text-muted">Not in this note.</p>
+                  )}
+                </div>
               ))}
-            </p>
-          </div>
+            </div>
+          </section>
         ))}
       </div>
-      {rows.map((r) => (
-        <section class="cmp-row" aria-label={r.heading}>
-          <h2 class="rh">
-            <span>{r.heading}</span>
-          </h2>
-          <div class="cells">
-            {r.cells.map((c, ci) => (
-              <div class="cell">
-                <span class="sr-only">{chosen[ci].title}: </span>
-                {c.length ? (
-                  <ul class="space-y-3">
-                    {c.map((b) => {
-                      const paper = b.text.startsWith('Paper differs:');
-                      return (
-                        <li class="b">
-                          <span class={`dot s-${b.label ?? 'neutral'}`} aria-hidden="true"></span>
-                          <div class="min-w-0">
-                            <p class="text-[0.9rem] leading-relaxed">
-                              {paper ? (
-                                <>
-                                  <span class="font-medium text-signal">Paper differs. </span>
-                                  {b.text.replace('Paper differs:', '').trim()}
-                                </>
-                              ) : (
-                                b.text
-                              )}
-                            </p>
-                            <div class="mt-1 flex flex-wrap items-center gap-1">
-                              <Status label={b.label} />
-                              {isDiff(b) && <span class="badge s-neutral">differential</span>}
-                              {b.ids.map((id) => (
-                                <a href={`/facts/${id}`} class="fchip num">
-                                  {id}
-                                </a>
-                              ))}
-                            </div>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p class="text-sm text-muted">Not in this note.</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
+    </>
   )}
 
   {diffs.length > 0 && (
@@ -266,7 +278,7 @@ const counts = (t: Topic) => {
                 <span class="num text-xs text-muted">{f.id}</span>
                 <Status label={f.label} />
               </span>
-              <span class="line-clamp-3 text-sm leading-relaxed">{f.fact}</span>
+              <span class="longform line-clamp-3">{f.fact}</span>
             </a>
           </li>
         ))}
@@ -518,15 +530,6 @@ const counts = (t: Topic) => {
     display: flex;
     gap: 0.7rem;
   }
-  .dot {
-    margin-top: 0.6rem;
-    width: 0.4rem;
-    height: 0.4rem;
-    border-radius: 99px;
-    background: var(--c);
-    flex: none;
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--c) 16%, transparent);
-  }
   .fchip {
     font-size: 0.6875rem;
     padding: 0.15rem 0.45rem;
@@ -536,6 +539,14 @@ const counts = (t: Topic) => {
     transition:
       color var(--d1),
       border-color var(--d1);
+  }
+  @media (pointer: coarse) {
+    .fchip {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      padding-inline: 0.7rem;
+    }
   }
   .fchip:hover {
     color: var(--accent);

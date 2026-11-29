@@ -4,7 +4,7 @@ import Flashcards from '../../components/islands/Flashcards';
 ---
 
 <App title="Flashcards" crumbs={[{ label: 'Practice', href: '/practice' }]}>
-  <Flashcards client:load />
+  <Flashcards client:load uid={Astro.locals.user!.id} />
 </App>
 <style is:global>
   .flip {

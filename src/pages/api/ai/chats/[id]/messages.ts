@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { follow, sse, tutorReply } from '../../../../../server/ai';
-import { fail, intId, readBody } from '../../../../../server/personal';
+import { fail, intId, readBody } from '../../../../../server/http';
 
 // { text } asks a new question; { retry: true } answers the last question again. -> text/event-stream
 export const POST: APIRoute = async ({ request, locals, params }) => {

@@ -34,7 +34,7 @@ const lit = (i: number) => !!hl && i >= hl.start && i <= hl.end;
 <style>
   .ptext {
     counter-reset: ln;
-    font-size: 0.9rem;
+    font-size: 1rem;
     line-height: 1.75;
     overflow-wrap: anywhere;
     color: var(--ink);
@@ -68,6 +68,9 @@ const lit = (i: number) => !!hl && i >= hl.start && i <= hl.end;
   .lt {
     white-space: pre-wrap;
     tab-size: 4;
+  }
+  .lt {
+    max-width: 28em;
   }
   .lt > * {
     border-radius: 4px;

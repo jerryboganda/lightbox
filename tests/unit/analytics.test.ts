@@ -3,7 +3,8 @@ import { Rating } from 'ts-fsrs';
 import { createUser } from '../../src/server/auth';
 import { db, now } from '../../src/server/db';
 import { recordAttempt, srsReview } from '../../src/server/progress';
-import { analytics, DAY, dayStart, getGoals, recordSession, setGoals, today } from '../../src/server/analytics';
+import { analytics, getGoals, recordSession, setGoals, today } from '../../src/server/analytics';
+import { DAY, dayStart } from '../../src/lib/time';
 import { cards, mcqs, topics } from '../../src/lib/data';
 
 const mkUser = async (name: string) => {

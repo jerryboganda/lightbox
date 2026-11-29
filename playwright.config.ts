@@ -30,7 +30,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "node -e \"require('fs').rmSync('data/e2e.db',{force:true})\" && node dist/server/entry.mjs",
+    // A leftover write-ahead log must go with the database it belonged to.
+    command:
+      "node -e \"for(const f of ['','-wal','-shm'])require('fs').rmSync('data/e2e.db'+f,{force:true})\" && node dist/server/entry.mjs",
     url: `http://localhost:${PORT}/api/health`,
     reuseExistingServer: false,
     env: {

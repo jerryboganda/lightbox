@@ -6,7 +6,8 @@ import ExamPlayer, { type Ans } from '../../../components/islands/ExamPlayer';
 import Thread from '../../../components/islands/Thread';
 import { answersOf, configOf, deadlineOf, itemsOf, load, playerItems, results } from '../../../server/exams';
 import { SYSTEMS } from '../../../lib/data';
-import { clock, dur, host, PAPERS, urls, verdictBadge, when } from '../../../lib/quiz';
+import { clock, dur, PAPERS, verdictBadge, when } from '../../../lib/quiz';
+import { host, urls } from '../../../lib/text';
 import '../../../styles/practice.css';
 
 const e = load(Astro.locals.user!.id, Number(Astro.params.id));

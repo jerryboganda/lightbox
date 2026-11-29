@@ -1,16 +1,11 @@
 import { default_w, forgetting_curve, State } from 'ts-fsrs';
 import { db, now } from './db';
 import { cardByFact, cards, facts, mcqs, SYSTEMS, systemOrder, topicBySlug, topics } from '../lib/data';
-import { frozenDays } from './streaks';
+import { activeDays, freezeOf, frozenDays, peekStreak, STUDY_WINDOW } from './streaks';
+import { pageKey } from '../lib/page-key';
+import { plural } from '../lib/text';
+import { DAY, dayKey, dayStart, daysUntil, weekStart } from '../lib/time';
 
-export const DAY = 86_400_000;
-const TZ_MS = 5 * 3_600_000; // Pakistan time, as in progress.ts
-export const dayStart = (t = now()) => Math.floor((t + TZ_MS) / DAY) * DAY - TZ_MS;
-export const dayKey = (t: number) => new Date(t + TZ_MS).toISOString().slice(0, 10);
-const weekStart = (t = now()) => {
-  const d = dayStart(t);
-  return d - ((new Date(d + TZ_MS).getUTCDay() + 6) % 7) * DAY;
-};
 const MAX_ANSWER_MS = 10 * 60_000; // one answer never counts for more than 10 minutes
 
 // ---- goals ----
@@ -56,9 +51,6 @@ export function setGoals(userId: number, body: unknown): Goals | string {
   ).run(userId, b.cards, b.mcqs, b.minutes, d, now());
   return getGoals(userId);
 }
-
-export const daysUntil = (date: string | null) =>
-  date ? Math.round((Date.parse(date + 'T00:00:00+05:00') - dayStart()) / DAY) : null;
 
 // ---- raw activity ----
 type Answer = { t: number; correct: number | null; ms: number; qid: string; mode: string };
@@ -110,12 +102,6 @@ export function recordSession(userId: number, b: any) {
 }
 
 // ---- content maps (built once) ----
-const norm = (f: string) =>
-  f
-    .replace(/__u\d+\.txt$/, '')
-    .replace(/\.\w+$/, '')
-    .replace(/[^a-z0-9]/gi, '')
-    .toLowerCase();
 export const topicFacts = new Map(
   topics.map((t) => [t.slug, [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))]]),
 );
@@ -123,11 +109,11 @@ export const factTopics = new Map<string, string[]>();
 for (const [slug, ids] of topicFacts) for (const id of ids) factTopics.set(id, [...(factTopics.get(id) ?? []), slug]);
 const pageTopics = new Map<string, Set<string>>();
 for (const f of facts) {
-  const k = `${norm(f.file)}|${f.unit}`;
+  const k = pageKey(f.file, f.unit);
   for (const s of factTopics.get(f.id) ?? []) (pageTopics.get(k) ?? pageTopics.set(k, new Set()).get(k)!).add(s);
 }
 // A wrong MCQ points at the topics whose facts come from the same paper page.
-export const mcqTopics = new Map(mcqs.map((m) => [m.qid, [...(pageTopics.get(`${norm(m.file)}|${m.unit}`) ?? [])]]));
+export const mcqTopics = new Map(mcqs.map((m) => [m.qid, [...(pageTopics.get(pageKey(m.file, m.unit)) ?? [])]]));
 export const factSystem = new Map(facts.map((f) => [f.id, f.system]));
 
 export const SHORT: Record<string, string> = {
@@ -157,7 +143,6 @@ export const hm = (s: number) => {
   const m = Math.round(s / 60);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 };
-const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export function analytics(userId: number) {
   const t = now(),
@@ -229,15 +214,15 @@ export function analytics(userId: number) {
         : [];
     })
     .filter((m, i, a) => !(i === 0 && a[1] && a[1].col - m.col < 3)); // drop a cramped leading partial month
-  // Days bridged by a streak freeze keep a run alive without adding to it.
-  const frozen = frozenDays(userId);
-  const alive = (d: number) => score(d) > 0 || frozen.has(dayKey(d));
-  let current = 0;
-  for (let d = alive(t0) ? t0 : t0 - DAY; d >= since && alive(d); d -= DAY) if (score(d)) current++;
-  let longest = 0,
+  // The same streak as Home. Days bridged by a freeze keep a run alive without adding to it.
+  const studied = activeDays(t - STUDY_WINDOW, userId).get(userId) ?? new Set<string>();
+  const live = peekStreak(studied, freezeOf(userId), t);
+  const frozen = new Set([...frozenDays(userId), ...live.used]);
+  const current = live.streak;
+  let longest = current,
     run = 0;
   for (let d = since; d <= t0; d += DAY) {
-    run = score(d) ? run + 1 : frozen.has(dayKey(d)) ? run : 0;
+    run = studied.has(dayKey(d)) ? run + 1 : frozen.has(dayKey(d)) ? run : 0;
     longest = Math.max(longest, run);
   }
   const activeIn = (n: number) => Array.from({ length: n }, (_, i) => score(t0 - i * DAY)).filter(Boolean).length;

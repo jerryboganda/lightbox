@@ -1,7 +1,9 @@
 // Exports: flashcard scopes as an Anki package or CSV, and the caller's own data as JSON. Every query is scoped to the caller.
 import { db } from './db';
 import { buildApkg, type AnkiNote } from './anki';
-import { dayKey, getCollection, intId, type Item } from './personal';
+import { dayKey, TIME_ZONE } from '../lib/time';
+import { getCollection, type Item } from './personal';
+import { intId } from './http';
 import { unitWord } from '../lib/sources';
 import {
   cardByFact,
@@ -186,7 +188,7 @@ export function ankiPackage(label: string, list: ExportCard[], t = Date.now()) {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-    timeZone: 'Asia/Karachi',
+    timeZone: TIME_ZONE,
   });
   const desc = `Exported from Lightbox on ${date}: ${list.length} card${list.length === 1 ? '' : 's'}. Under each answer, Status says how the card was checked and Source says where. Importing a newer export updates these cards instead of duplicating them.`;
   return buildApkg(deckName(label), desc, list.map(toAnkiNote), t);
@@ -210,15 +212,6 @@ export const toCsv = (list: ExportCard[]) =>
     .map((r) => r.map(cell).join(','))
     .join('\r\n') +
   '\r\n';
-
-export const download = (body: BodyInit, filename: string, type: string) =>
-  new Response(body, {
-    headers: {
-      'content-type': type,
-      'content-disposition': `attachment; filename="${filename}"`,
-      'cache-control': 'no-store',
-    },
-  });
 
 /** Everything the caller has made or done in Lightbox. No password hash, sessions or other people's data. */
 export function myData(uid: number) {

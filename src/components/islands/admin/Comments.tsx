@@ -1,11 +1,13 @@
 // Comment moderation: the recent stream with hide (reason required), unhide and hard delete.
 import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import { ArrowBigUp, CornerDownRight, Eye, EyeOff, Flag, MessagesSquare, Trash2 } from 'lucide-react';
 import type { CommentRow } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { ago, api, fail, first, full, initials, plural, useConfirm } from './kit';
+import { ago, initials, plural } from '../../../lib/text';
+import { api, fail, first, full, useConfirm } from './kit';
 import { ItemContext } from './Reports';
+import { calm } from '../calm';
 
 export interface AdminCommentsProps {
   comments: CommentRow[];
@@ -22,8 +24,8 @@ const ON: Record<string, string> = {
   dispute: 'a disputed item',
 };
 
-export default function AdminComments({ comments: initial, filter, now, me }: AdminCommentsProps) {
-  const reduce = useReducedMotion();
+function AdminComments({ comments: initial, filter, now, me }: AdminCommentsProps) {
+  const reduce = useReducedMotionConfig();
   const [list, setList] = useState(initial);
   const [hiding, setHiding] = useState<number | null>(null);
   const [reason, setReason] = useState('');
@@ -280,3 +282,5 @@ export default function AdminComments({ comments: initial, filter, now, me }: Ad
     </>
   );
 }
+
+export default calm(AdminComments);

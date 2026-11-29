@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { aiFail, generateMcqs } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { topicSlug?: string, factIds?: string[], n: 1..5 } -> pending questions for admin review.
 export const POST: APIRoute = async ({ request, locals }) => {

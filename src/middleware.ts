@@ -2,6 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { bootstrapAdmin, COOKIE, readSession } from './server/auth';
 import { db, now } from './server/db';
 import { errorText, log, observe } from './server/log';
+import { isPageView } from './server/http';
 import { startReminders } from './server/push';
 
 const PUBLIC = [
@@ -41,7 +42,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   };
 
   if (user) {
-    if ((lastSeen.get(user.id) ?? 0) < now() - 5 * 60_000) {
+    if (isPageView(ctx.request, path) && (lastSeen.get(user.id) ?? 0) < now() - 5 * 60_000) {
       lastSeen.set(user.id, now());
       db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
     }

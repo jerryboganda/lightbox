@@ -12,20 +12,11 @@ import Thread from '../../components/islands/Thread';
 import AiExplain from '../../components/islands/AiExplain';
 import { factById, isEditionClash, LABELS, SYSTEMS, shortFile, type Fact } from '../../lib/data';
 import { bestMatch, pageText, segment, sourceHref, textLabel, unitsByFile, unitWord } from '../../lib/sources';
-import { factContext, inPlayer } from '../../server/study';
-import { noteVisit } from '../../server/progress';
+import { factContext } from '../../server/study';
+import { isPlayable } from '../../lib/quiz';
+import { linkParts } from '../../lib/text';
 
 const f = factById.get(Astro.params.id ?? '');
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-const link = (u: string) => {
-  try {
-    const x = new URL(u),
-      last = decodeURIComponent(x.pathname.replace(/\/$/, '').split('/').pop() || '');
-    return { host: x.hostname.replace(/^www\./, ''), path: last.slice(0, 60) };
-  } catch {
-    return { host: u, path: '' };
-  }
-};
 let d = null;
 if (f) {
   const text = pageText(f.file, f.unit) ?? '';
@@ -46,7 +37,6 @@ if (f) {
     src: sourceHref(f.file, f.unit),
     row: unitsByFile.get(f.file)?.find((p) => p.page === f.unit),
   };
-  noteVisit(Astro.locals.user!.id, 'fact', Astro.url.pathname, `${f.id} · ${clip(f.fact, 80)}`);
 } else Astro.response.status = 404;
 const groups = d
   ? (
@@ -61,7 +51,7 @@ const groups = d
 <App title={d ? d.f.id : 'Fact not found'} crumbs={[{ label: 'Facts', href: '/facts' }]}>
   {d ? (
     <>
-      <header class="hero reveal" style="--i:0">
+      <header class="hero reveal" style="--i:0" data-visit>
         <div class="flex flex-wrap items-center gap-2">
           <span class="num text-sm text-muted">{d.f.id}</span>
           <Status label={d.f.label} />
@@ -165,14 +155,14 @@ const groups = d
             {d.f.sources.length ? (
               <ul class="mt-2 space-y-1.5">
                 {d.f.sources.map((u) => {
-                  const l = link(u);
+                  const l = linkParts(u);
                   return (
                     <li>
                       <a href={u} target="_blank" rel="noopener noreferrer" class="srclink" title={u}>
                         <Icon name="ExternalLink" size={14} class="shrink-0 text-accent" />
                         <span class="min-w-0 truncate">
                           <span class="text-ink">{l.host}</span>
-                          {l.path && <span class="text-muted"> › {l.path}</span>}
+                          {l.page && <span class="text-muted"> › {l.page}</span>}
                         </span>
                       </a>
                     </li>
@@ -191,7 +181,7 @@ const groups = d
           {d.f.note && (
             <div class="mt-5">
               <h3 class="kicker">Verification note</h3>
-              <p class="mt-1.5 text-sm leading-relaxed text-muted">{d.f.note}</p>
+              <p class="longform mt-1.5 text-muted">{d.f.note}</p>
             </div>
           )}
           <div class="mt-5">
@@ -289,7 +279,7 @@ const groups = d
                           <Status label={x.label} />
                         </span>
                       </span>
-                      <span class="mt-2 line-clamp-3 text-sm leading-relaxed">{x.fact}</span>
+                      <span class="longform mt-2 line-clamp-3">{x.fact}</span>
                     </a>
                   </li>
                 ))}
@@ -313,7 +303,7 @@ const groups = d
               <p class="mt-3 font-medium leading-snug">{d.card.front}</p>
               <details class="card-back mt-3">
                 <summary class="btn btn-sm">Show answer</summary>
-                <p class="mt-3 border-t border-line pt-3 text-sm leading-relaxed text-muted">{d.card.back}</p>
+                <p class="longform mt-3 border-t border-line pt-3 text-muted">{d.card.back}</p>
               </details>
               <a href={`/practice/cards?focus=${d.f.id}`} class="tile-link mt-3">
                 Review this card
@@ -356,8 +346,8 @@ const groups = d
                 {d.mcqs.map((m) => (
                   <li>
                     <a
-                      href={inPlayer(m) ? `/practice/mcq?q=${m.qid}` : undefined}
-                      class:list={['block py-2.5', { group: inPlayer(m) }]}
+                      href={isPlayable(m) ? `/practice/mcq?q=${m.qid}` : undefined}
+                      class:list={['block py-2.5', { group: isPlayable(m) }]}
                     >
                       <span class="num text-xs text-muted">{m.qid}</span>
                       <span class="mt-0.5 line-clamp-2 block text-sm transition-colors group-hover:text-accent">
@@ -471,7 +461,7 @@ const groups = d
     position: relative;
     margin-top: 1rem;
     padding-left: 1.15rem;
-    max-width: 56ch;
+    max-width: 28em;
     font-size: clamp(1.25rem, 1.05rem + 0.9vw, 1.7rem);
     line-height: 1.38;
     font-weight: 500;

@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { deleteCollection, fail, intId, readBody, updateCollection } from '../../../server/personal';
+import { deleteCollection, updateCollection } from '../../../server/personal';
+import { fail, intId, readBody } from '../../../server/http';
 
 // { name?, description?, shared?: boolean }
 export const PATCH: APIRoute = async ({ request, locals, params }) => {

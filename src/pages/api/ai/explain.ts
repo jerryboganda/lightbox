@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { explainFact, follow, sse } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { factId, fresh?: true } -> text/event-stream. `fresh` (admins only) regenerates the shared cached explanation.
 export const POST: APIRoute = async ({ request, locals }) => {

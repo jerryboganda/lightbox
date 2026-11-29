@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { denied, isAdmin, reply, userAction } from '../../../../server/admin';
-import { intId, readBody } from '../../../../server/personal';
+import { denied, isAdmin, userAction } from '../../../../server/admin';
+import { reply, intId, readBody } from '../../../../server/http';
 
 // { action: 'reset' | 'toggle' | 'role' }
 export const POST: APIRoute = async ({ request, locals, params }) => {

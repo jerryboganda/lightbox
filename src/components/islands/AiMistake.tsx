@@ -3,11 +3,23 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, RefreshCw, Sparkles, X } from 'lucide-react';
-import { AiState, AiText, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { AiState, AiText, CutOff, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { calm } from './calm';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-export default function AiMistake({ qid, choice, keyLetter }: { qid: string; choice: string; keyLetter: string }) {
+function AiMistake({
+  qid,
+  choice,
+  keyLetter,
+  contested = false,
+}: {
+  qid: string;
+  choice: string;
+  keyLetter: string;
+  /** The key is disputed or overruled, so the question is which to write, not why the key is right. */
+  contested?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const s = useAiStream('/api/ai/mistake');
   const pid = useId();
@@ -38,7 +50,8 @@ export default function AiMistake({ qid, choice, keyLetter }: { qid: string; cho
         onClick={toggle}
       >
         <Sparkles size={15} className="text-accent" aria-hidden="true" />
-        Why {keyLetter}, not {choice}?<ChevronDown size={15} className="chev" aria-hidden="true" />
+        {contested ? `Printed key ${keyLetter} or your ${choice}?` : `Why ${keyLetter}, not ${choice}?`}
+        <ChevronDown size={15} className="chev" aria-hidden="true" />
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -83,7 +96,11 @@ export default function AiMistake({ qid, choice, keyLetter }: { qid: string; cho
             <div className="mt-3" aria-live="polite" aria-busy={live || revealing}>
               {s.phase === 'wait' && (
                 <div className="grid gap-2.5">
-                  <Thinking label="Comparing your pick with the key…" />
+                  <Thinking
+                    label={contested ? 'Weighing the evidence…' : 'Comparing your pick with the key…'}
+                    since={s.since}
+                    waiting={s.waiting}
+                  />
                   <span className="skeleton ai-scan block h-3.5 w-11/12" />
                   <span className="skeleton block h-3.5 w-4/5" />
                 </div>
@@ -97,12 +114,13 @@ export default function AiMistake({ qid, choice, keyLetter }: { qid: string; cho
               )}
               {s.phase === 'error' && (
                 <div className={s.text ? 'mt-3' : ''}>
-                  <AiState status={s.status} error={s.error} onRetry={() => start()} />
+                  <AiState status={s.status} error={s.error} code={s.code} onRetry={() => start()} />
                 </div>
               )}
             </div>
             {s.phase === 'done' && !revealing && (
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <CutOff cut={s.done?.cut} onAgain={() => start()} />
                 <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
                 <p className="ai-note">
                   {s.done?.cached ? 'Shared with the class · no AI request used' : quotaText(s.done?.quota)}
@@ -118,3 +136,5 @@ export default function AiMistake({ qid, choice, keyLetter }: { qid: string; cho
     </div>
   );
 }
+
+export default calm(AiMistake);

@@ -1,10 +1,12 @@
 // Class polls: create a custom poll, watch the results come in, close, reopen or delete.
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import { ArrowUpRight, BellRing, ChartBarBig, Lock, LockOpen, Plus, Trash2, Vote, X } from 'lucide-react';
 import type { PollRow } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { ago, api, bump, fail, full, plural, useConfirm } from './kit';
+import { ago, plural } from '../../../lib/text';
+import { api, bump, fail, full, useConfirm } from './kit';
+import { calm } from '../calm';
 
 export interface AdminPollsProps {
   polls: PollRow[];
@@ -20,8 +22,8 @@ const left = (t: number, now: number) => {
       : `Closes in ${Math.round(h / 24)} days`;
 };
 
-export default function AdminPolls({ polls: initial, now }: AdminPollsProps) {
-  const reduce = useReducedMotion();
+function AdminPolls({ polls: initial, now }: AdminPollsProps) {
+  const reduce = useReducedMotionConfig();
   const [polls, setPolls] = useState(initial);
   const [busy, setBusy] = useState<number | null>(null);
   const [confirm, confirmDialog] = useConfirm();
@@ -236,7 +238,7 @@ export default function AdminPolls({ polls: initial, now }: AdminPollsProps) {
 }
 
 function CreatePoll({ onCreated }: { onCreated: (p: PollRow) => void }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [ids, setIds] = useState([0, 1]);
@@ -372,3 +374,5 @@ function CreatePoll({ onCreated }: { onCreated: (p: PollRow) => void }) {
     </form>
   );
 }
+
+export default calm(AdminPolls);

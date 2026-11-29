@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,8 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
-import { clock, host, PAPERS, urls, verdictBadge } from '../../lib/quiz';
+import { clock, PAPERS, verdictBadge } from '../../lib/quiz';
+import { host, urls } from '../../lib/text';
 import { toast } from '../../scripts/toast';
+import { answerQueue, type Save, type SaveState } from '../../scripts/answer-queue';
+import { calm } from './calm';
 
 export type PlayerItem = {
   qid: string;
@@ -138,20 +141,19 @@ function Countdown({ c, onEnd }: { c: Clocked; onEnd: () => void }) {
   );
 }
 
-export default function ExamPlayer(p: Props) {
+function ExamPlayer(p: Props) {
   const practice = p.mode === 'quiz';
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const N = p.items.length;
   const [i, setI] = useState(Math.max(0, Math.min(p.pos, N - 1)));
   const [dir, setDir] = useState(1);
   const [ans, setAns] = useState<Record<string, Ans>>(p.answers);
   const [pick, setPick] = useState<string | null>(null);
   const [err, setErr] = useState('');
-  const [save, setSave] = useState<'saved' | 'saving' | 'offline'>('saved');
+  const [save, setSave] = useState<SaveState>('saved');
   const [submitting, setSubmitting] = useState(false);
+  const [done, setDone] = useState(false); // a practice quiz that finished itself; the feedback stays on screen
   const shown = useRef(0);
-  const queue = useRef<object[]>([]);
-  const running = useRef<Promise<void> | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -173,56 +175,49 @@ export default function ExamPlayer(p: Props) {
     return Math.round(d);
   };
 
-  const flush = useCallback((): Promise<void> => {
-    running.current ??= (async () => {
-      while (queue.current.length) {
-        setSave('saving');
-        try {
-          const r = await fetch(`/api/exams/${p.id}/answer`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(queue.current[0]),
-            keepalive: true,
-          });
-          if (r.status >= 500) throw new Error(String(r.status));
-          queue.current.shift();
-          if (r.status === 409 && (await r.json()).finished) {
-            queue.current = [];
-            navigate(location.pathname, { history: 'replace' });
-            return;
-          }
-        } catch {
-          setSave('offline');
-          setTimeout(() => flush(), 4000);
-          return;
-        }
-      }
-      setSave('saved');
-    })().finally(() => {
-      running.current = null;
-    });
-    return running.current;
-  }, [p.id]);
-  const send = useCallback(
-    (body: object) => {
-      queue.current.push({ ...body });
-      flush();
-    },
-    [flush],
-  );
+  const queue = () => answerQueue(p.id);
+  const send = useCallback((s: Save) => void answerQueue(p.id).push(s), [p.id]);
 
   useEffect(() => {
+    const q = queue();
+    q.on({
+      state: setSave,
+      closed: () => navigate(location.pathname, { history: 'replace' }),
+      complete: () => setDone(true),
+    });
+    // Answers kept from before a reload: show them, then send them.
+    const kept = q.pending();
+    if (kept.length) {
+      setAns((s) => {
+        const next = { ...s };
+        for (const k of kept) {
+          const item = p.items.find((x) => x.qid === k.item);
+          if (!item) continue;
+          const was = next[k.item] ?? EMPTY;
+          next[k.item] = {
+            choice: k.choice !== undefined ? k.choice : was.choice,
+            flagged: k.flagged ?? was.flagged,
+            correct: practice && k.choice && item.key ? (k.choice === item.key ? 1 : 0) : was.correct,
+          };
+        }
+        return next;
+      });
+      const pos = kept.findLast((k) => k.pos !== undefined)?.pos;
+      if (pos !== undefined) setI(Math.max(0, Math.min(pos, N - 1)));
+      q.flush();
+    }
     shown.current = performance.now();
     const vis = () => {
       if (document.hidden) send({ item: p.items[iRef.current].qid, ms: spent() });
       else shown.current = performance.now();
     };
-    const online = () => flush();
+    const online = () => q.flush();
     document.addEventListener('visibilitychange', vis);
     window.addEventListener('online', online);
     return () => {
       document.removeEventListener('visibilitychange', vis);
       window.removeEventListener('online', online);
+      q.on({});
     };
   }, []);
 
@@ -275,9 +270,8 @@ export default function ExamPlayer(p: Props) {
     if (busy.current) return;
     busy.current = true;
     setSubmitting(true);
-    queue.current.push({ item: p.items[iRef.current].qid, ms: spent() });
-    await flush();
-    if (queue.current.length) {
+    await queue().push({ item: p.items[iRef.current].qid, ms: spent() });
+    if (queue().pending().length) {
       busy.current = false;
       setSubmitting(false);
       toast('Some answers are not saved yet. Check your connection and try again.', 'bad');
@@ -296,7 +290,7 @@ export default function ExamPlayer(p: Props) {
     }
     dialog.current?.close();
     navigate(location.pathname, { history: 'replace' });
-  }, [flush, p.id]);
+  }, [p.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -320,6 +314,7 @@ export default function ExamPlayer(p: Props) {
       } else if (e.key === 'Enter' && !t.closest('a, button:not([role=radio]), [popover]')) {
         e.preventDefault();
         if (practice && !checked) check();
+        else if (done && i === N - 1) submit();
         else go(i + 1);
       } else if (e.key === 'ArrowRight' && (checked || !t.closest('[role=radiogroup]'))) go(i + 1);
       else if (e.key === 'ArrowLeft' && (checked || !t.closest('[role=radiogroup]'))) go(i - 1);
@@ -338,6 +333,9 @@ export default function ExamPlayer(p: Props) {
     choose(q.options[n][0]);
     (e.currentTarget.children[n] as HTMLElement)?.focus();
   };
+
+  // Once every question is checked there is nothing to confirm: go straight to the results.
+  const wrapUp = () => (done ? submit() : dialog.current?.showModal());
 
   const state = (l: string) => {
     if (!practice) return a.choice === l ? 'picked' : 'idle';
@@ -424,8 +422,8 @@ export default function ExamPlayer(p: Props) {
             <LayoutGrid size={15} />
             <span className="max-[380px]:hidden">Questions</span>
           </button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => dialog.current?.showModal()}>
-            {practice ? 'Finish' : 'Submit'}
+          <button type="button" className="btn btn-sm btn-primary" onClick={wrapUp}>
+            {done ? 'See results' : practice ? 'Finish' : 'Submit'}
           </button>
         </div>
 
@@ -440,6 +438,11 @@ export default function ExamPlayer(p: Props) {
           </div>
           {saveBadge}
         </div>
+        {done && (
+          <p className="mt-2 text-xs text-ok" role="status">
+            All questions checked. This session is finished and counted.
+          </p>
+        )}
 
         <AnimatePresence mode="wait" custom={dir} initial={false}>
           <motion.article
@@ -647,9 +650,9 @@ export default function ExamPlayer(p: Props) {
                   <ArrowRight size={16} />
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary" onClick={() => dialog.current?.showModal()}>
+                <button type="button" className="btn btn-primary" onClick={wrapUp}>
                   <Send size={15} />
-                  {practice ? 'Finish' : 'Submit'}
+                  {done ? 'See results' : practice ? 'Finish' : 'Submit'}
                 </button>
               )}
             </div>
@@ -685,13 +688,9 @@ export default function ExamPlayer(p: Props) {
           <h2 className="mb-3 text-xs font-medium text-muted">Questions</h2>
           {grid}
         </section>
-        <button
-          type="button"
-          className="btn btn-primary w-full justify-center"
-          onClick={() => dialog.current?.showModal()}
-        >
+        <button type="button" className="btn btn-primary w-full justify-center" onClick={wrapUp}>
           <Send size={15} />
-          {practice ? 'Finish session' : 'Submit exam'}
+          {done ? 'See results' : practice ? 'Finish session' : 'Submit exam'}
         </button>
       </aside>
 
@@ -765,3 +764,5 @@ export default function ExamPlayer(p: Props) {
     </div>
   );
 }
+
+export default calm(ExamPlayer);

@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { learnFacts } from '../../../server/progress';
 import { topicFacts } from '../../../server/analytics';
-import { allHighlights, fail, readBody } from '../../../server/personal';
+import { allHighlights } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 import { factById, topicBySlug } from '../../../lib/data';
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();

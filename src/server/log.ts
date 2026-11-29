@@ -1,4 +1,5 @@
 import { db, now } from './db';
+import { DAY } from '../lib/time';
 
 // Structured logs: one JSON line per event on stdout/stderr (picked up by `docker logs` / journald), warnings and
 // errors also kept in a small SQLite ring buffer for the admin Health tab. Request timings are aggregated in memory.
@@ -94,7 +95,7 @@ export function clientError(userId: number, body: unknown) {
 
 // ---- admin Health tab ----
 export function health() {
-  const day = now() - 86_400_000;
+  const day = now() - DAY;
   const counts = db
     .prepare('SELECT level, kind, COUNT(*) n FROM app_log WHERE at >= ? GROUP BY level, kind ORDER BY n DESC')
     .all(day) as { level: Level; kind: string; n: number }[];

@@ -1,9 +1,11 @@
 import { randomInt } from 'node:crypto';
 import { db, now } from './db';
 import { recordAttempt } from './progress';
-import { DAY, dayKey, dayStart, mcqTopics } from './analytics';
+import { mcqTopics } from './analytics';
 import { facts, images, mcqs, shortFile, SYSTEMS, topicBySlug, type Fact, type Mcq } from '../lib/data';
-import { HISTORIES, matcher, PAPERS, STATUSES, type Filters, type Mine, type PoolItem } from '../lib/quiz';
+import { HISTORIES, isPlayable, matcher, PAPERS, STATUSES, type Filters, type Mine, type PoolItem } from '../lib/quiz';
+import { pageKey } from '../lib/page-key';
+import { DAY, dayKey, fromDayKey, weekStart } from '../lib/time';
 
 export type Mode = 'quiz' | 'exam' | 'toacs';
 export type Grade = 'got' | 'partial' | 'missed';
@@ -40,22 +42,16 @@ export const TOACS_SECONDS = [30, 60, 90, 120];
 const MAX_ITEM_MS = 600_000;
 
 // ---- question pool -------------------------------------------------------
-const norm = (s: string) =>
-  s
-    .replace(/__u\d+\.txt$/, '')
-    .replace(/\.(pdf|docx|pptx?)$/i, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
 const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}/g) || []);
 const factsOnPage = new Map<string, Fact[]>();
 for (const f of facts) {
-  const k = `${norm(f.file)}|${f.unit}`;
+  const k = pageKey(f.file, f.unit);
   factsOnPage.set(k, [...(factsOnPage.get(k) ?? []), f]);
 }
 
 // MCQs carry no system: borrow it from the fact on the same paper page whose wording overlaps most, else the page majority.
 function deriveSystem(q: Mcq) {
-  const cand = factsOnPage.get(`${norm(q.file)}|${q.unit}`) ?? [];
+  const cand = factsOnPage.get(pageKey(q.file, q.unit)) ?? [];
   if (!cand.length) return 'other';
   const w = words(q.stem + ' ' + Object.values(q.options).join(' '));
   let best = '',
@@ -74,7 +70,7 @@ function deriveSystem(q: Mcq) {
   return [...tally].sort((a, b) => b[1] - a[1])[0][0];
 }
 
-const usable = mcqs.filter((m) => Object.keys(m.options).length >= 2);
+const usable = mcqs.filter(isPlayable);
 export const mcqByQid = new Map(usable.map((m) => [m.qid, m]));
 export const pool: PoolItem[] = usable.map((m) => ({
   qid: m.qid,
@@ -193,6 +189,13 @@ export function createExam(userId: number, b: Build): number | string {
   const list = pool.filter(matcher(b.filters, mine(userId)));
   if (!list.length) return 'No questions match these filters.';
   const picked = (b.shuffle ? shuffled(list) : list).slice(0, b.count);
+  // A timed exam always scores something.
+  if (b.mode === 'exam' && !picked.some((p) => p.keyed)) {
+    const keyed = list.find((p) => p.keyed);
+    if (!keyed)
+      return 'None of these questions has an answer key, so an exam could not be scored. Practise them instead.';
+    picked[picked.length - 1] = keyed;
+  }
   const items: Item[] = picked.map((p) => {
     const letters = Object.keys(mcqByQid.get(p.qid)!.options);
     return b.shuffleOptions ? { q: p.qid, o: shuffled(letters).join('') } : { q: p.qid };
@@ -223,11 +226,13 @@ export function topicQuestions(slug: string) {
   return [...own, ...pool.filter((p) => p.keyed && p.system === t.system && !ids.has(p.qid))];
 }
 
+export const FIX_COUNT = 3;
+
 /** Fix-it check: a short untimed quiz on a topic, preferring questions the student hasn't yet got right. */
 export function createTopicQuiz(
   userId: number,
   slug: string,
-  count = 3,
+  count = FIX_COUNT,
   before: number | null = null,
 ): number | string {
   const t = topicBySlug.get(slug);
@@ -370,7 +375,8 @@ export interface Save {
   pos?: number;
 }
 type SaveResult =
-  { ok: true; correct?: number | null; key?: string } | { error: string; status: number; finished?: boolean };
+  | { ok: true; correct?: number | null; key?: string; done?: true }
+  | { error: string; status: number; finished?: boolean };
 
 // One transaction: the exam_answers row and any mcq_attempts row land together.
 export const saveAnswer = (userId: number, examId: number, s: Save) => db.transaction(() => save(userId, examId, s))();
@@ -378,7 +384,9 @@ export const saveAnswer = (userId: number, examId: number, s: Save) => db.transa
 function save(userId: number, examId: number, s: Save): SaveResult {
   const e = own(userId, examId);
   if (!e) return { error: 'Session not found.', status: 404 };
-  if (e.finished_at) return { error: 'This session is already finished.', status: 409, finished: true };
+  // A finished practice quiz still takes late time and flags (it finishes itself while the player is open).
+  const late = !!e.finished_at && e.mode === 'quiz' && s.choice === undefined;
+  if (e.finished_at && !late) return { error: 'This session is already finished.', status: 409, finished: true };
   const items = itemsOf(e);
   if (!items.some((i) => i.q === s.item)) return { error: 'That item is not in this session.', status: 400 };
   const dl = deadlineOf(e);
@@ -422,7 +430,16 @@ function save(userId: number, examId: number, s: Save): SaveResult {
   ).run(examId, s.item, choice, correct, flagged, ms, answered_at);
   if (s.pos !== undefined && s.pos >= 0 && s.pos < items.length)
     db.prepare(`UPDATE exams SET config = json_set(config, '$.pos', ?) WHERE id = ?`).run(s.pos, examId);
-  return feedback ? { ok: true, ...feedback } : { ok: true };
+  // A practice quiz ends with its last checked question, so it counts (Fix-it) without pressing Finish.
+  let done = late;
+  if (feedback) {
+    const answers = answersOf(examId);
+    if (items.every((i) => answers.get(i.q)?.choice)) {
+      finishRow(e);
+      done = true;
+    }
+  }
+  return { ok: true, ...feedback, ...(done && { done }) };
 }
 
 export function finish(userId: number, id: number) {
@@ -609,13 +626,8 @@ export const examHref = (r: { id: number; mode: Mode }) =>
 // The same timed set for everyone, Monday to Sunday (Pakistan time). Keyed, undisputed questions only, spread
 // across systems and kept clear of the last four weeks. One attempt each; the first finished attempt is the score.
 export const CHALLENGE = { count: 15, perQuestion: 60 } as const;
-const TZ_MS = 5 * 3_600_000;
-const mondayOf = (t: number) => {
-  const d = dayStart(t);
-  return d - ((new Date(d + TZ_MS).getUTCDay() + 6) % 7) * DAY;
-};
-export const weekKey = (t = now()) => dayKey(mondayOf(t));
-export const weekEnds = (week: string) => Date.parse(week + 'T00:00:00+05:00') + 7 * DAY;
+export const weekKey = (t = now()) => dayKey(weekStart(t));
+export const weekEnds = (week: string) => fromDayKey(week) + 7 * DAY;
 
 /** Deterministic pick for a week: a seeded shuffle, round-robin over systems. */
 export function pickChallenge(week: string, avoid: Set<string>, count: number = CHALLENGE.count) {

@@ -8,13 +8,12 @@ import NotePad from '../../components/islands/NotePad';
 import ExportMenu from '../../components/islands/ExportMenu';
 import Row from './_Row.astro';
 import Empty from './_Empty.astro';
-import { cardByFact, mcqs } from '../../lib/data';
+import { cardByFact, mcqById } from '../../lib/data';
 import { db } from '../../server/db';
 import { exportScopes } from '../../server/exports';
+import { ago } from '../../lib/text';
 import {
-  ago,
   allHighlights,
-  dayKey,
   getCollection,
   history,
   itemInfo,
@@ -28,6 +27,7 @@ import {
   type Highlight,
   type ItemInfo,
 } from '../../server/personal';
+import { dayKey, clockTime, DAY } from '../../lib/time';
 
 const uid = Astro.locals.user!.id;
 const p = Astro.url.searchParams;
@@ -113,7 +113,6 @@ const titles = pageTitles(
 
 // My cards
 const mine = tab === 'cards' ? listUserCards(uid) : [];
-const DAY = 86_400_000;
 const dueText = (due: number | null) =>
   due == null
     ? ['New', 's-agreed']
@@ -122,7 +121,6 @@ const dueText = (due: number | null) =>
       : [`Due in ${Math.max(1, Math.round((due - Date.now()) / DAY))} d`, 's-neutral'];
 
 // History: visits one by one; MCQs and reviews folded into one entry per day.
-const qById = new Map(mcqs.map((m) => [m.qid, m]));
 const ownFront = new Map(
   (tab === 'history'
     ? (db.prepare('SELECT id, front FROM user_cards WHERE user_id = ?').all(uid) as { id: number; front: string }[])
@@ -131,7 +129,6 @@ const ownFront = new Map(
 );
 const RATING = ['', 'Again', 'Hard', 'Good', 'Easy'];
 const RATING_C = ['', 'var(--bad)', 'var(--signal)', 'var(--accent)', 'var(--ok)'];
-const hhmm = (t: number) => new Date(t + 5 * 3_600_000).toISOString().slice(11, 16);
 const today = dayKey(Date.now()),
   yesterday = dayKey(Date.now() - DAY);
 const dayLabel = (d: string) =>
@@ -148,7 +145,9 @@ const dayLabel = (d: string) =>
 const VISIT_ICON: Record<string, string> = { topic: 'BookOpenText', fact: 'FileText', source: 'ScrollText' };
 const days = (tab === 'history' ? history(uid) : []).map((d) => {
   const visits = d.events.flatMap((e) => (e.kind === 'visit' ? [e] : []));
-  const answers = d.events.flatMap((e) => (e.kind === 'mcq' ? [{ ...e, stem: qById.get(e.qid)?.stem ?? e.qid }] : []));
+  const answers = d.events.flatMap((e) =>
+    e.kind === 'mcq' ? [{ ...e, stem: mcqById.get(e.qid)?.stem ?? e.qid }] : [],
+  );
   const reviews = d.events.flatMap((e) =>
     e.kind === 'review'
       ? [
@@ -482,14 +481,16 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
                   <li class="hlrow" data-row data-color={h.color}>
                     <span class="hlbar" aria-hidden="true"></span>
                     <div class="min-w-0 flex-1">
-                      <blockquote class="hlq">
-                        <span class="sr-only">{h.color} highlight: </span>
-                        {h.quote}
+                      <blockquote class="longform">
+                        <span class="hlq">
+                          <span class="sr-only">{h.color} highlight: </span>
+                          {h.quote}
+                        </span>
                       </blockquote>
                       {h.note && (
                         <p class="mt-1.5 flex gap-1.5 text-sm text-muted">
                           <Icon name="StickyNote" size={14} class="mt-[3px] shrink-0" />
-                          <span class="whitespace-pre-line">{h.note}</span>
+                          <span class="longform whitespace-pre-line">{h.note}</span>
                         </p>
                       )}
                       <p class="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-faint">
@@ -572,11 +573,11 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
                     )}
                     <span class="ml-auto text-faint">{ago(c.createdAt)}</span>
                   </div>
-                  <p class="mt-3 font-medium leading-snug" data-front>
+                  <p class="longform mt-3 font-medium" data-front>
                     {c.front}
                   </p>
                   <div class="divider my-3"></div>
-                  <p class="text-sm leading-relaxed text-muted" data-back>
+                  <p class="longform text-muted" data-back>
                     {c.back}
                   </p>
                   <div class="mt-auto flex items-center justify-end gap-1 pt-3">
@@ -665,7 +666,7 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
               <ol class="entries">
                 {d.entries.map((e) => (
                   <li class="entry">
-                    <span class="num t">{hhmm(e.at)}</span>
+                    <span class="num t">{clockTime(e.at)}</span>
                     <span class="node" aria-hidden="true">
                       <Icon
                         name={
@@ -955,8 +956,9 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
 
   .notebody {
     white-space: pre-line;
-    font-size: 0.9375rem;
-    line-height: 1.6;
+    font-size: 1rem;
+    line-height: 1.7;
+    max-width: 28em;
     display: -webkit-box;
     -webkit-line-clamp: 6;
     -webkit-box-orient: vertical;
@@ -998,7 +1000,8 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
     background: rgb(var(--hl));
   }
   .hlq {
-    line-height: 1.6;
+    font-size: 1rem;
+    line-height: 1.7;
     padding: 0.05rem 0.25rem;
     margin-left: -0.25rem;
     border-radius: 4px;

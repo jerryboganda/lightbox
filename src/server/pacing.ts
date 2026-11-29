@@ -1,6 +1,7 @@
 import { db } from './db';
 import { cards } from '../lib/data';
-import { DAY, dayKey, dayStart, daysUntil, getGoals } from './analytics';
+import { DAY, dayKey, dayStart, daysUntil } from '../lib/time';
+import { getGoals } from './analytics';
 
 // Exam pacing: how many new flashcards a day finish the deck before the exam, leaving the last stretch for
 // reviews only (14 days, or a third of the time when the exam is under four weeks away). No exam date keeps 20.

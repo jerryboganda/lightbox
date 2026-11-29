@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { deletePoll, denied, isAdmin, reply, setPollClosed } from '../../../../server/admin';
-import { intId, readBody } from '../../../../server/personal';
+import { deletePoll, denied, isAdmin, setPollClosed } from '../../../../server/admin';
+import { reply, intId, readBody } from '../../../../server/http';
 
 // { closed: boolean }
 export const PATCH: APIRoute = async ({ request, locals, params }) => {

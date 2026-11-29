@@ -3,7 +3,8 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, RefreshCw, Sparkles, X } from 'lucide-react';
-import { AiState, AiText, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { AiState, AiText, CutOff, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { calm } from './calm';
 
 export interface AiExplainProps {
   factId: string;
@@ -13,7 +14,7 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 const body = (t: string) =>
   t.replace(/\n[ \t]*\**(?:R(?:e(?:l(?:a(?:t(?:e(?:d)?)?)?)?)?)?)?$|\n[ \t]*\**Related\b[\s\S]*$/, '');
 
-export default function AiExplain({ factId }: AiExplainProps) {
+function AiExplain({ factId }: AiExplainProps) {
   const [open, setOpen] = useState(false);
   const s = useAiStream('/api/ai/explain');
   const pid = useId();
@@ -90,7 +91,7 @@ export default function AiExplain({ factId }: AiExplainProps) {
             <div className="mt-3" aria-live="polite" aria-busy={live || revealing}>
               {s.phase === 'wait' && (
                 <div className="grid gap-2.5">
-                  <Thinking label="Reading this fact and its topic…" />
+                  <Thinking label="Reading this fact and its topic…" since={s.since} waiting={s.waiting} />
                   <span className="skeleton ai-scan block h-3.5 w-11/12" />
                   <span className="skeleton block h-3.5 w-4/5" />
                   <span className="skeleton block h-3.5 w-2/3" />
@@ -105,7 +106,7 @@ export default function AiExplain({ factId }: AiExplainProps) {
               )}
               {s.phase === 'error' && (
                 <div className={s.text ? 'mt-3' : ''}>
-                  <AiState status={s.status} error={s.error} onRetry={() => start()} />
+                  <AiState status={s.status} error={s.error} code={s.code} onRetry={() => start()} />
                 </div>
               )}
             </div>
@@ -131,6 +132,7 @@ export default function AiExplain({ factId }: AiExplainProps) {
                     </ul>
                   </div>
                 )}
+                <CutOff cut={s.done?.cut} onAgain={() => start()} />
                 <div className="flex flex-wrap items-center gap-2">
                   <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
                   <p className="ai-note">
@@ -148,3 +150,5 @@ export default function AiExplain({ factId }: AiExplainProps) {
     </div>
   );
 }
+
+export default calm(AiExplain);

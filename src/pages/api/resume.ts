@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { savePos } from '../../server/progress';
-import { fail, readBody } from '../../server/personal';
+import { fail, readBody } from '../../server/http';
 
 // { kind: 'topic', ref: '/study/…', pos: 0..1 } → remembers how far down the page the reader got.
 export const POST: APIRoute = async ({ request, locals }) => {

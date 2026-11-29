@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { cards, facts, mcqs, topicBySlug } from '../../src/lib/data';
-import { DAY as LDAY, FREEZE_MAX, freezeState, walkStreak } from '../../src/lib/streak';
+import { DAY as LDAY, minuteOfDay, DAY, dayStart } from '../../src/lib/time';
+import { FREEZE_MAX, freezeState, walkStreak } from '../../src/lib/streak';
 import { frozenDays, liveStreak } from '../../src/server/streaks';
 import {
   CHALLENGE,
@@ -24,7 +25,7 @@ import {
 import { DEFAULT_NEW, PACE, pacing } from '../../src/server/pacing';
 import { grounding, NOT_COVERED } from '../../src/lib/grounding';
 import { expandQuery, expansions, spellVariants } from '../../src/lib/synonyms';
-import { pktMinute, PUSH, pushCount, subscribe, summary, validEndpoint } from '../../src/server/push';
+import { PUSH, pushCount, subscribe, summary, validEndpoint } from '../../src/server/push';
 import { coachGrade, isNearDuplicate, myVote, setFeedback } from '../../src/server/ai';
 import {
   dismissMistake,
@@ -34,7 +35,6 @@ import {
   STEPS,
   trackMistake,
 } from '../../src/server/mistakes';
-import { DAY, dayStart } from '../../src/server/analytics';
 import { highYield, troubleFacts } from '../../src/server/highyield';
 import { classInsights, INSIGHT_MIN, unvotedPolls, votePoll } from '../../src/server/class';
 import { learnFacts, recordAttempt } from '../../src/server/progress';
@@ -264,8 +264,8 @@ describe('push reminders', () => {
       cards.slice(0, 3).map((c) => c.factId),
     );
     expect(summary(uid)).toMatchObject({ due: 3, title: '3 cards ready for review', url: '/practice/cards' });
-    expect(pktMinute(Date.UTC(2025, 0, 1, 0, 0))).toBe(300);
-    expect(pktMinute(Date.UTC(2025, 0, 1, 19, 0))).toBe(0);
+    expect(minuteOfDay(Date.UTC(2025, 0, 1, 0, 0))).toBe(300);
+    expect(minuteOfDay(Date.UTC(2025, 0, 1, 19, 0))).toBe(0);
   });
 });
 

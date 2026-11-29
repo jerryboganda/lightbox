@@ -3,9 +3,21 @@ import MiniSearch from 'minisearch';
 import { audit, db, now } from './db';
 import { errorText, log } from './log';
 import { notify } from './notify';
-import { dayKey, text } from './personal';
-import { factById, facts, isEditionClash, mcqs, SYSTEMS, topicBySlug, type Fact, type Topic } from '../lib/data';
-import { mcqStem } from '../lib/sources';
+import { dayKey, DAY } from '../lib/time';
+import { text } from '../lib/text';
+import {
+  factById,
+  facts,
+  isEditionClash,
+  mcqById,
+  mcqs,
+  SYSTEMS,
+  topicBySlug,
+  type Fact,
+  type Topic,
+} from '../lib/data';
+import { pageKey } from '../lib/page-key';
+import { isContested } from '../lib/quiz';
 import { grounding, type Grounded } from '../lib/grounding';
 import { expandQuery } from '../lib/synonyms';
 
@@ -24,15 +36,21 @@ export interface Cite {
   fact: string;
   label: string;
 }
+/** Why a request was refused: the daily limit, a busy server, or the member's own answer still running. */
+export type AiCode = 'cap' | 'busy' | 'self';
 export class AiError extends Error {
   constructor(
     public status: number,
     message: string,
     public quota?: Quota,
+    public code?: AiCode,
   ) {
     super(message);
   }
 }
+/** What a caller sees besides answer text: its place in the queue, or that it joined someone else's request. */
+export type Status = { queue: number } | { shared: true };
+export type Chunk = string | Status;
 
 /** Tuning knobs; tests shrink the waits. */
 export const AI = { concurrent: 2, queueMs: 8_000, queueMax: 8, idleMs: 45_000, history: 12, k: 10 };
@@ -89,42 +107,101 @@ export function assertReady(uid: number) {
       429,
       `You have used all ${q.cap} of today's AI requests. They reset at midnight, Pakistan time.`,
       q,
+      'cap',
     );
   return q;
 }
 
-// ---- concurrency: two requests in flight for the whole server, one per user; others wait briefly ----
+// ---- concurrency: two requests in flight for the whole server, one per user; others wait in line ----
 // ponytail: in-process limiter, like the login throttle; move to SQLite if the app ever runs several replicas.
 let inFlight = 0;
-const queue: (() => void)[] = [];
+const queue: Slot[] = [];
 const busyUsers = new Set<number>();
-function acquire() {
-  if (inFlight < AI.concurrent) {
-    inFlight++;
-    return Promise.resolve();
+
+/** A place at the gateway: granted at once or queued. `release` hands it on, however the request ends. */
+class Slot {
+  granted = false;
+  private released = false;
+  private wake = () => {};
+  constructor() {
+    if (inFlight < AI.concurrent) {
+      inFlight++;
+      this.granted = true;
+    } else if (queue.length >= AI.queueMax) throw new AiError(429, MSG.busy, undefined, 'busy');
+    else queue.push(this);
   }
-  if (queue.length >= AI.queueMax) return Promise.reject(new AiError(429, MSG.busy));
-  return new Promise<void>((res, rej) => {
-    const go = () => {
-      clearTimeout(t);
-      res();
-    };
-    const t = setTimeout(() => {
-      const i = queue.indexOf(go);
+  /** 1 when next in line. */
+  get position() {
+    return queue.indexOf(this) + 1;
+  }
+  /** Resolves when the slot is granted, the line moves, the caller leaves or `ms` pass. */
+  changed(ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        signal?.removeEventListener('abort', done);
+        this.wake = () => {};
+        resolve();
+      };
+      const t = setTimeout(done, Math.max(0, ms));
+      this.wake = done;
+      signal?.addEventListener('abort', done, { once: true });
+    });
+  }
+  release() {
+    if (this.released) return;
+    this.released = true;
+    if (!this.granted) {
+      const i = queue.indexOf(this);
       if (i >= 0) queue.splice(i, 1);
-      rej(new AiError(429, MSG.busy));
-    }, AI.queueMs);
-    queue.push(go);
+    } else {
+      const next = queue.shift();
+      if (next) {
+        next.granted = true;
+        next.wake();
+      } else inFlight--;
+    }
+    for (const waiting of queue) waiting.wake();
+  }
+}
+
+/** Waits for the slot, reporting the place in line; gives up as busy after AI.queueMs. */
+async function* queued(slot: Slot, signal?: AbortSignal): AsyncGenerator<Status, void> {
+  const until = Date.now() + AI.queueMs;
+  let shown = 0;
+  while (!slot.granted) {
+    signal?.throwIfAborted();
+    if (Date.now() >= until) throw new AiError(429, MSG.busy, undefined, 'busy');
+    if (slot.position !== shown) {
+      shown = slot.position;
+      yield { queue: shown };
+      continue;
+    }
+    await slot.changed(until - Date.now(), signal);
+  }
+}
+
+// One upstream request per shared answer: whoever opens it second waits for the first instead of paying again.
+type Shared = { text: string; cut: boolean } | null;
+const running = new Map<string, Promise<Shared>>();
+function orAbort<T>(p: Promise<T>, signal?: AbortSignal) {
+  if (!signal) return p;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
-const release = () => {
-  const next = queue.shift();
-  if (next) next();
-  else inFlight--;
-};
 
 const statusError = (s: number) =>
-  s === 429 ? new AiError(429, MSG.busy) : s >= 500 ? new AiError(502, MSG.silent) : new AiError(502, MSG.unavailable);
+  s === 429
+    ? new AiError(429, MSG.busy, undefined, 'busy')
+    : s >= 500
+      ? new AiError(502, MSG.silent)
+      : new AiError(502, MSG.unavailable);
+/** Finish reasons that mean the model said all it meant to; anything else is a cut-off answer. */
+const COMPLETE = new Set(['stop', 'end_turn', 'eos']);
 export const toAiError = (e: unknown) => (e instanceof AiError ? e : new AiError(504, MSG.silent));
 
 /** The `data:` payloads of a server-sent event stream, whatever the chunking. */
@@ -154,6 +231,8 @@ export interface CallOpts {
 export interface CallResult {
   text: string;
   cached: boolean;
+  /** The model ran out of room or the stream broke off; such answers are never shared. */
+  cut?: boolean;
   tokens: number;
   quota: Quota;
   event: number;
@@ -168,8 +247,7 @@ const cacheKey = (kind: Kind, messages: Msg[]) =>
 const EVENT_DAYS = 90;
 function logEvent(uid: number, kind: Kind, e: { cached?: boolean; ok?: boolean; tokens?: number; ms?: number }) {
   try {
-    if (Math.random() < 0.02)
-      db.prepare('DELETE FROM ai_events WHERE created_at < ?').run(now() - EVENT_DAYS * 86_400_000);
+    if (Math.random() < 0.02) db.prepare('DELETE FROM ai_events WHERE created_at < ?').run(now() - EVENT_DAYS * DAY);
     return Number(
       db
         .prepare(
@@ -191,35 +269,52 @@ export function markEvent(event: number, answer: string, cites: number): Grounde
   return g;
 }
 
-/** Yields the answer as it arrives (whole when not streaming or cached) and returns the full result.
- *  Explain, dispute, mistake and topic-aid answers are cached for everyone; `fresh` regenerates. A request the AI never answered is not counted. */
-export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult> {
+/** Yields the answer as it arrives (whole when not streaming or cached), plus queue status while waiting, and returns
+ *  the full result. Explain, dispute, mistake and topic-aid answers are cached for everyone; `fresh` regenerates.
+ *  A request that never produced a word is not counted. */
+export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult> {
   const c = env();
   if (!c.key) throw new AiError(503, MSG.off);
   const ck = CACHED.has(o.kind) ? cacheKey(o.kind, o.messages) : null;
-  if (ck && !o.fresh) {
+  const ready = (text: string, cut = false): CallResult => ({
+    text,
+    cached: true,
+    ...(cut && { cut }),
+    tokens: 0,
+    quota: quota(o.userId),
+    event: logEvent(o.userId, o.kind, { cached: true }),
+  });
+  while (ck && !o.fresh) {
     const hit = db.prepare('SELECT body FROM ai_cache WHERE key = ?').get(ck) as { body: string } | undefined;
     if (hit) {
       db.prepare('UPDATE ai_cache SET hits = hits + 1 WHERE key = ?').run(ck);
       yield hit.body;
-      return {
-        text: hit.body,
-        cached: true,
-        tokens: 0,
-        quota: quota(o.userId),
-        event: logEvent(o.userId, o.kind, { cached: true }),
-      };
+      return ready(hit.body);
     }
+    const other = running.get(ck);
+    if (!other) break;
+    yield { shared: true };
+    const got = await orAbort(other, o.signal);
+    if (got) {
+      yield got.text;
+      return ready(got.text, got.cut);
+    }
+    // The first request failed or was closed: look again, and ask ourselves if nobody else is.
   }
   const t0 = Date.now();
   assertReady(o.userId);
-  if (busyUsers.has(o.userId)) throw new AiError(429, 'Wait for your current AI answer to finish.');
+  if (busyUsers.has(o.userId)) throw new AiError(429, 'Wait for your current AI answer to finish.', undefined, 'self');
+  const slot = new Slot();
   busyUsers.add(o.userId);
+  const lead = ck !== null && !running.has(ck);
+  let settle: (v: Shared) => void = () => {};
+  if (lead) running.set(ck, new Promise<Shared>((r) => (settle = r)));
   const day = dayKey(now());
   let out = '',
     tokens = 0,
-    held = false,
     charged = false,
+    finish: string | null = null,
+    ended = false,
     timer: ReturnType<typeof setTimeout> | undefined;
   let idle = new AbortController();
   // No idle abort when streaming is disabled: UBAG-style providers can hold the socket
@@ -232,8 +327,7 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
       }
     : () => {};
   try {
-    await acquire();
-    held = true;
+    yield* queued(slot, o.signal);
     o.signal?.throwIfAborted(); // the student left while queued: nothing is sent, so nothing is counted
     charge(o.userId, day, 1);
     charged = true;
@@ -282,7 +376,10 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
     if (wantStream && res.body) {
       for await (const data of sseData(res.body)) {
         bump();
-        if (data === '[DONE]') break;
+        if (data === '[DONE]') {
+          ended = true;
+          break;
+        }
         let j: any;
         try {
           j = JSON.parse(data);
@@ -291,6 +388,7 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
         }
         if (j.error) throw new AiError(502, MSG.silent);
         if (j.usage?.total_tokens) tokens = j.usage.total_tokens;
+        finish = j.choices?.[0]?.finish_reason ?? finish;
         const d = j.choices?.[0]?.delta?.content;
         if (typeof d === 'string' && d) {
           out += d;
@@ -302,28 +400,38 @@ export async function* callModel(o: CallOpts): AsyncGenerator<string, CallResult
       const t = j?.choices?.[0]?.message?.content;
       out = typeof t === 'string' ? t : '';
       tokens = j?.usage?.total_tokens ?? 0;
+      finish = j?.choices?.[0]?.finish_reason ?? null;
+      ended = true;
       if (out) yield out;
     }
     if (!out.trim()) throw new AiError(502, MSG.silent);
-    if (ck)
+    const cut = finish ? !COMPLETE.has(finish) : !ended;
+    if (ck && !cut)
       db.prepare(
         'INSERT OR REPLACE INTO ai_cache (key, kind, model, body, created_at, hits) VALUES (?, ?, ?, ?, ?, 0)',
       ).run(ck, o.kind, model, out, now());
+    settle({ text: out, cut });
     return {
       text: out,
       cached: false,
+      ...(cut && { cut }),
       tokens,
       quota: quota(o.userId),
       event: logEvent(o.userId, o.kind, { tokens, ms: Date.now() - t0 }),
     };
   } catch (e) {
-    if (charged && !out && !o.signal?.aborted) charge(o.userId, day, -1);
-    if (held && !o.signal?.aborted) logEvent(o.userId, o.kind, { ok: false, ms: Date.now() - t0 });
+    if (slot.granted && !o.signal?.aborted) logEvent(o.userId, o.kind, { ok: false, ms: Date.now() - t0 });
     throw o.signal?.aborted ? e : toAiError(e);
   } finally {
+    // Closed, failed or stopped before the first word: the request is not counted.
+    if (charged && !out) charge(o.userId, day, -1);
     clearTimeout(timer);
-    if (held) release();
+    slot.release();
     busyUsers.delete(o.userId);
+    if (lead) {
+      running.delete(ck);
+      settle(null);
+    }
     if (tokens) charge(o.userId, day, 0, tokens);
   }
 }
@@ -333,7 +441,7 @@ export const aiFail = (e: unknown) => {
   if (!(e instanceof AiError) && !(e instanceof Error && e.name === 'AbortError'))
     log('error', 'ai', { message: errorText(e) });
   const x = toAiError(e);
-  return Response.json({ error: x.message, quota: x.quota }, { status: x.status });
+  return Response.json({ error: x.message, quota: x.quota, code: x.code }, { status: x.status });
 };
 /** An AbortController that follows the client's request. */
 export const follow = (signal: AbortSignal) => {
@@ -342,10 +450,10 @@ export const follow = (signal: AbortSignal) => {
   return ac;
 };
 
-/** Streams a generator as server-sent events: {d} per chunk, then {done, ...result} or {error}.
- *  Errors before the first chunk (no key, cap, busy) become a JSON response with their status. */
+/** Streams a generator as server-sent events: {d} per answer chunk, {queue} or {shared} while waiting, then
+ *  {done, ...result} or {error, code}. Errors before the first chunk (no key, cap, busy) become a JSON response. */
 export async function sse(
-  gen: AsyncGenerator<string, object>,
+  gen: AsyncGenerator<Chunk, object>,
   ac: AbortController,
   extra: object = {},
 ): Promise<Response> {
@@ -361,26 +469,27 @@ export async function sse(
     new ReadableStream({
       async start(c) {
         const send = (o: object) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
-        // Heartbeat so transparent proxies do not idle-close while a slow provider
-        // (UBAG browser jobs: 20-90 s) runs before its first byte.
+        // A comment line keeps proxies from idle-closing while a slow provider (UBAG browser jobs: 20-90 s)
+        // runs before its first byte, without looking like part of the answer.
         const timer = setInterval(() => {
           try {
-            send({ d: '' });
+            c.enqueue(enc.encode(': ping\n\n'));
           } catch {}
         }, 8000);
-        let r: IteratorResult<string, object> = (raced as any).v;
+        let r: IteratorResult<Chunk, object> = (raced as any).v;
         try {
           // If the generator had not returned yet, await it now.
           if (raced.kind === 'pending') r = await first;
           while (!r.done) {
-            send({ d: r.value });
+            send(typeof r.value === 'string' ? { d: r.value } : r.value);
             r = await gen.next();
           }
           send({ done: true, ...r.value, ...extra });
         } catch (e) {
           if (!ac.signal.aborted)
             try {
-              send({ error: toAiError(e).message });
+              const x = toAiError(e);
+              send({ error: x.message, code: x.code });
             } catch {}
         } finally {
           clearInterval(timer);
@@ -490,13 +599,16 @@ Use ONLY the Lightbox facts provided. Each fact starts with its id in square bra
 - When you use a fact marked UNCHECKED or DISPUTED, say so.
 - Be concise and exam-focused. Plain text only: short paragraphs, "- " bullet lists and **bold** for key terms. No headings, tables, links or HTML.`;
 
+/** What every answer reports about its request. */
+const outcome = (r: CallResult) => ({ quota: r.quota, ...(r.cut && { cut: true }) });
+
 // ---- explain this fact ----
 export async function* explainFact(
   uid: number,
   factId: string,
   fresh = false,
   signal?: AbortSignal,
-): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
   const f = factById.get(factId);
   if (!f) throw new AiError(404, 'Fact not found.');
   const near = [
@@ -530,11 +642,10 @@ export async function* explainFact(
     signal,
   });
   const cites = citeInfo(citeIds(r.text, [f.id, ...rel.map((x) => x.id)]));
-  return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
+  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
 }
 
 // ---- dispute summaries: only the item's recorded fields ----
-const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
 const lines = (rows: [string, string | undefined][]) =>
   rows
     .filter(([, v]) => v && v.trim())
@@ -544,7 +655,7 @@ export function disputeRecord(type: unknown, id: unknown): string | null {
   if (typeof id !== 'string') return null;
   if (type === 'mcq') {
     const m = mcqById.get(id);
-    if (!m || !['DISPUTED', 'KEY WRONG'].includes(m.verdict)) return null;
+    if (!m || !isContested(m.verdict)) return null;
     return lines([
       ['Question', m.stem],
       [
@@ -590,7 +701,7 @@ export async function* summariseDispute(
   type: unknown,
   id: unknown,
   signal?: AbortSignal,
-): AsyncGenerator<string, { cached: boolean; quota: Quota }> {
+): AsyncGenerator<Chunk, { cached: boolean; quota: Quota; cut?: boolean }> {
   const record = disputeRecord(type, id);
   if (!record) throw new AiError(404, 'That item has no recorded dispute.');
   const r = yield* callModel({
@@ -606,13 +717,19 @@ export async function* summariseDispute(
       { role: 'user', content: `Record:\n${record}` },
     ],
   });
-  return { cached: r.cached, quota: r.quota };
+  return { cached: r.cached, ...outcome(r) };
 }
 
 // ---- explain my mistake: why the key is right and why the chosen option tempts ----
 /** Facts from the paper page the question was printed on. */
 export const mcqPageFacts = (m: { file: string; unit: number }) =>
-  facts.filter((f) => f.unit === m.unit && m.file.startsWith(mcqStem(f.file) + '__u'));
+  facts.filter((f) => pageKey(f.file, f.unit) === pageKey(m.file, m.unit));
+
+const VERDICT_MEANING: Record<string, string> = {
+  'KEY CORRECT': 'the printed key was checked against the sources',
+  DISPUTED: 'the sources do not settle the printed key',
+  'KEY WRONG': 'the sources contradict the printed key',
+};
 
 export async function* explainMistake(
   uid: number,
@@ -620,13 +737,20 @@ export async function* explainMistake(
   choice: string,
   fresh = false,
   signal?: AbortSignal,
-): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
   const m = mcqById.get(qid);
   if (!m || !m.key || !Object.hasOwn(m.options, m.key)) throw new AiError(404, 'That question has no answer key.');
   if (!Object.hasOwn(m.options, choice) || choice === m.key)
     throw new AiError(400, 'Pick the option you chose, not the key.');
-  const page = mcqPageFacts(m);
-  const near = [...new Set([...page, ...retrieve(`${m.stem} ${m.options[m.key]}`, 6)])].slice(0, 12);
+  // The page's facts, then facts about the chosen option (to explain the trap) and about the key.
+  const near = [
+    ...new Set([
+      ...mcqPageFacts(m).slice(0, 10),
+      ...retrieve(m.options[choice], 3),
+      ...retrieve(`${m.stem} ${m.options[m.key]}`, 6),
+    ]),
+  ].slice(0, 16);
+  const option = (l: string) => (Object.hasOwn(m.options, l) ? `${l}) ${m.options[l]}` : l);
   const record = lines([
     ['Question', m.stem],
     [
@@ -635,22 +759,33 @@ export async function* explainMistake(
         .map(([k, v]) => `${k}) ${v}`)
         .join('; '),
     ],
-    ['Answer key', `${m.key}) ${m.options[m.key]}`],
-    ['Student chose', `${choice}) ${m.options[choice]}`],
-    ['Key evidence', m.keyEvidence],
+    ['Printed answer key', option(m.key)],
+    ['Answer line in the source', m.keyEvidence],
+    ['Student chose', option(choice)],
+    ['Review verdict', m.verdict && `${m.verdict} (${VERDICT_MEANING[m.verdict] ?? 'see the note'})`],
+    [
+      m.notBlind ? `Lightbox's own answer (not blind: ${m.notBlindReason})` : 'Answered without seeing the key',
+      m.myAnswer && `${option(m.myAnswer)}${m.confidence ? ` (${m.confidence} confidence)` : ''}. ${m.reason}`,
+    ],
+    ['Evidence', m.evidence],
     ['Reviewer note', m.note],
   ]);
+  const ask = isContested(m.verdict)
+    ? `The printed key is ${m.verdict === 'KEY WRONG' ? 'overruled' : 'disputed'}, so do not call it right just because it is printed. A candidate chose ${choice}. In under 170 words, in exactly this shape:
+**Printed key:** one sentence on what ${m.key} claims and what supports it.
+**What the evidence supports:** one or two sentences on the best-supported answer, using the verdict, evidence, note and facts; say plainly if more than one option is defensible or the question is defective, and where ${choice} stands.
+**What to write in the exam:** one line: the letter to choose and why.
+Use only the record and the facts, citing facts. If they do not settle a part, say so instead of guessing.`
+    : `A candidate chose ${choice} but the key is ${m.key}. In under 150 words, in exactly this shape:
+**Why ${m.key} is right:** one or two sentences, citing facts.
+**Why ${choice} is tempting:** one sentence on the trap, then why it does not fit this stem.
+**Remember:** one short line or mnemonic that separates the two.
+Use only the record and the facts. If they do not explain it, say "Not covered in Lightbox notes yet." for that part instead of guessing.`;
   const messages: Msg[] = [
     { role: 'system', content: RULES },
     {
       role: 'user',
-      content:
-        `${record}\n\nLightbox facts that may help:\n${near.map(factLine).join('\n') || '(none)'}\n\n` +
-        `A candidate chose ${choice} but the key is ${m.key}. In under 150 words, in exactly this shape:
-**Why ${m.key} is right:** one or two sentences, citing facts.
-**Why ${choice} is tempting:** one sentence on the trap, then why it does not fit this stem.
-**Remember:** one short line or mnemonic that separates the two.
-Use only the record and the facts. If they do not explain it, say "Not covered in Lightbox notes yet." for that part instead of guessing.`,
+      content: `${record}\n\nLightbox facts that may help:\n${near.map(factLine).join('\n') || '(none)'}\n\n${ask}`,
     },
   ];
   const r = yield* callModel({
@@ -659,7 +794,7 @@ Use only the record and the facts. If they do not explain it, say "Not covered i
     session: `lightbox-u${uid}-mistake`,
     messages,
     stream: true,
-    maxTokens: 1400,
+    maxTokens: 1600,
     temperature: 0.2,
     fresh,
     signal,
@@ -670,7 +805,7 @@ Use only the record and the facts. If they do not explain it, say "Not covered i
       near.map((x) => x.id),
     ),
   );
-  return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
+  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
 }
 
 // ---- tutor chats ----
@@ -778,7 +913,7 @@ export async function* tutorReply(
   chatId: number,
   input: { text?: unknown; retry?: unknown },
   signal?: AbortSignal,
-): AsyncGenerator<string, { id: number; cites: Cite[]; quota: Quota; grounded: Grounded }> {
+): AsyncGenerator<Chunk, { id: number; cites: Cite[]; quota: Quota; grounded: Grounded; cut?: boolean }> {
   const chat = getChat(uid, chatId);
   if (!chat) throw new AiError(404, 'Chat not found.');
   // The question is saved before any AI check, so { retry: true } can always answer it later (after a cap, outage or stop).
@@ -885,13 +1020,14 @@ export async function* tutorReply(
   try {
     let r = await it.next();
     while (!r.done) {
-      answer += r.value;
+      if (typeof r.value === 'string') answer += r.value;
       yield r.value;
       r = await it.next();
     }
     saved = true;
-    const s = save(answer);
-    return { ...s, quota: r.value.quota, grounded: markEvent(r.value.event, answer, s.cites.length) };
+    // A cut-off answer is saved like a stopped one, so it reads as incomplete after a reload too.
+    const s = save(r.value.cut ? `${answer.trimEnd()} …` : answer);
+    return { ...s, ...outcome(r.value), grounded: markEvent(r.value.event, answer, s.cites.length) };
   } finally {
     await it.return(undefined as never); // frees the gateway slot if the student pressed stop
     if (!saved && answer.trim()) save(`${answer.trimEnd()} …`);
@@ -959,7 +1095,7 @@ export async function* topicAid(
   kind: AidKind,
   fresh = false,
   signal?: AbortSignal,
-): AsyncGenerator<string, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded }> {
+): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
   const p = aidPrompt(slug, kind);
   const r = yield* callModel({
     kind: 'aid',
@@ -973,21 +1109,19 @@ export async function* topicAid(
     signal,
   });
   const cites = citeInfo(citeIds(r.text, p.ids));
-  return { cites, cached: r.cached, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length) };
+  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
 }
 
 // ---- TOACS coach: compares a student's private answer with the station's facts and suggests a grade ----
 export type CoachGrade = 'got' | 'partial' | 'missed';
 export const COACH_TEXT = 1500;
-const GRADE_WORDS: [RegExp, CoachGrade][] = [
-  [/partly|partial/i, 'partial'],
-  [/missed|not yet/i, 'missed'],
-  [/got it|got/i, 'got'],
-];
-/** The grade named on the "Suggested grade:" line, if any. */
+const GRADE_WORD = /\b(not (?:got|yet)|got it|got|partly|partial(?:ly)?|missed)\b/i;
+/** The first grade word on the "Suggested grade:" line, so "Got it, nothing important missed" reads as Got it. */
 export const coachGrade = (answer: string): CoachGrade | null => {
   const line = answer.match(/suggested grade:?\**\s*:?\s*([^\n]*)/i)?.[1] ?? '';
-  return GRADE_WORDS.find(([re]) => re.test(line))?.[1] ?? null;
+  const word = line.match(GRADE_WORD)?.[1].toLowerCase();
+  if (!word) return null;
+  return word.startsWith('part') ? 'partial' : word === 'missed' || word.startsWith('not') ? 'missed' : 'got';
 };
 
 export async function* coachAnswer(
@@ -995,7 +1129,7 @@ export async function* coachAnswer(
   station: { caption: string; facts: { id: string }[] },
   answer: unknown,
   signal?: AbortSignal,
-): AsyncGenerator<string, { cites: Cite[]; quota: Quota; grounded: Grounded; grade: CoachGrade | null }> {
+): AsyncGenerator<Chunk, { cites: Cite[]; quota: Quota; grounded: Grounded; grade: CoachGrade | null; cut?: boolean }> {
   const a = text(answer, COACH_TEXT);
   if (!a || a.length < 3) throw new AiError(400, `Write your answer first (up to ${COACH_TEXT} characters).`);
   const fs = station.facts
@@ -1037,7 +1171,7 @@ export async function* coachAnswer(
       fs.map((f) => f.id),
     ),
   );
-  return { cites, quota: r.quota, grounded: markEvent(r.event, r.text, cites.length), grade: coachGrade(r.text) };
+  return { cites, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length), grade: coachGrade(r.text) };
 }
 
 // ---- thumbs up/down on AI answers: one vote per person per answer; 0 clears it ----
@@ -1215,6 +1349,8 @@ export async function generateMcqs(
     throw new AiError(
       429,
       `You have ${max} questions waiting for review. Generate more once an admin has reviewed them.`,
+      undefined,
+      'cap',
     );
   const messages: Msg[] = [
     {
@@ -1245,7 +1381,7 @@ Reply with JSON only, no prose and no code fences, in this shape:
     temperature: 0.5,
     signal,
   }))
-    answer += d;
+    if (typeof d === 'string') answer += d;
   const { items, rejected } = parseMcqs(answer, new Set(src.map((f) => f.id)));
   const seen = [
     ...(bankStems ??= mcqs.map((m) => stemWords(m.stem))),

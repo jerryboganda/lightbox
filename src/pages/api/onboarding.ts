@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getProfile, saveOnboarding, skipOnboarding } from '../../server/profile';
 import { getGoals } from '../../server/analytics';
-import { fail, readBody } from '../../server/personal';
+import { fail, readBody } from '../../server/http';
 
 export const GET: APIRoute = ({ locals }) =>
   Response.json({ profile: getProfile(locals.user!.id), goals: getGoals(locals.user!.id) });

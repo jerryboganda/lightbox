@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { denied, editAiMcq, isAdmin, reply, reviewAiMcq } from '../../../../server/admin';
-import { intId, readBody } from '../../../../server/personal';
+import { denied, editAiMcq, isAdmin, reviewAiMcq } from '../../../../server/admin';
+import { reply, intId, readBody } from '../../../../server/http';
 
 // { stem, options: string[2..6], key: 'A'.., explanation }
 export const PATCH: APIRoute = async ({ request, locals, params }) => {

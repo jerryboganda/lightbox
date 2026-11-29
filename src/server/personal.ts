@@ -1,5 +1,9 @@
 import { db, now } from './db';
-import { factById, images, mcqs, shortFile, SYSTEMS, topicBySlug } from '../lib/data';
+import { factById, images, mcqById, shortFile, SYSTEMS, topicBySlug } from '../lib/data';
+import { pagePath } from '../lib/safe-path';
+import { text } from '../lib/text';
+import { mcqHref } from '../lib/sources';
+import { DAY, dayKey } from '../lib/time';
 
 // Personal layer: marks, collections, notes, highlights, user cards and history. Every query is scoped to the caller.
 export const ITEM_TYPES = ['fact', 'topic', 'mcq', 'image', 'card'] as const;
@@ -25,29 +29,8 @@ export const LIMITS = {
   highlights: 5000,
   cards: 2000,
 };
-const TZ_MS = 5 * 3_600_000;
-export const dayKey = (t: number) => new Date(t + TZ_MS).toISOString().slice(0, 10);
-
-const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
 const imageByFile = new Map(images.map((i) => [i.file, i]));
 
-/** Trimmed string within [min, max] chars, else null. */
-export const text = (v: unknown, max: number, min = 1) => {
-  if (typeof v !== 'string') return null;
-  const s = v.trim();
-  return s.length >= min && s.length <= max ? s : null;
-};
-/** Positive integer id, else 0. */
-export const intId = (v: unknown) => {
-  const n = Number(v);
-  return Number.isSafeInteger(n) && n > 0 ? n : 0;
-};
-/** JSON object body, else null. */
-export const readBody = async (r: Request) => {
-  const b = await r.json().catch(() => null);
-  return b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : null;
-};
-export const fail = (error: string, status = 400) => Response.json({ error }, { status });
 const cardNum = (id: string) => (/^U[1-9]\d{0,12}$/.test(id) ? Number(id.slice(1)) : 0);
 const ownsCard = (uid: number, n: number) =>
   !!n && !!db.prepare('SELECT 1 FROM user_cards WHERE id = ? AND user_id = ?').get(n, uid);
@@ -114,7 +97,7 @@ export function itemInfo(uid: number, type: string, id: string): ItemInfo | null
           id,
           title: m.stem,
           sub: `${m.qid} · ${shortFile(m.file)} p${m.unit}`,
-          href: `/practice/mcq?q=${encodeURIComponent(m.qid)}`,
+          href: mcqHref(m),
         }
       : null;
   }
@@ -352,8 +335,6 @@ export interface Highlight {
   createdAt: number;
 }
 const HL = 'id, path, quote, prefix, suffix, color, note, fact_id factId, created_at createdAt';
-// Same-origin pathname only: no scheme, host, query, fragment or protocol-relative '//'.
-export const validPath = (p: unknown) => (typeof p === 'string' && /^\/(?!\/)[^\s"'<>\\?#]{0,299}$/.test(p) ? p : null);
 const isColor = (c: unknown): c is Color => COLORS.includes(c as Color);
 
 export const listHighlights = (uid: number, path: string) =>
@@ -364,7 +345,7 @@ export const allHighlights = (uid: number) =>
     .all(uid) as Highlight[];
 
 export function addHighlight(uid: number, h: Record<string, unknown>) {
-  const path = validPath(h.path),
+  const path = pagePath(h.path),
     quote = text(h.quote, LIMITS.quote);
   const prefix = typeof h.prefix === 'string' ? h.prefix.slice(-64) : '',
     suffix = typeof h.suffix === 'string' ? h.suffix.slice(0, 64) : '';
@@ -422,7 +403,7 @@ export function createUserCard(uid: number, c: Record<string, unknown>) {
   return Number(
     db
       .prepare('INSERT INTO user_cards (user_id, front, back, fact_id, path, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(uid, front, back, factId, validPath(c.path), now()).lastInsertRowid,
+      .run(uid, front, back, factId, pagePath(c.path), now()).lastInsertRowid,
   );
 }
 
@@ -458,23 +439,6 @@ export const listUserCards = (uid: number) =>
   ).map(({ card, ...c }) => ({ ...c, state: card ? (JSON.parse(card).state as number) : null }));
 
 // ---- library ----
-export const ago = (t: number) => {
-  const s = (now() - t) / 1000;
-  return s < 60
-    ? 'just now'
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86_400
-        ? `${Math.round(s / 3600)} h ago`
-        : s < 7 * 86_400
-          ? `${Math.round(s / 86_400)} d ago`
-          : new Date(t).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'short',
-              year: s > 300 * 86_400 ? 'numeric' : undefined,
-              timeZone: 'Asia/Karachi',
-            });
-};
 
 const dec = (s: string) => {
   try {
@@ -520,7 +484,7 @@ export type HistoryEvent =
 
 /** Recent visits, MCQ attempts and card reviews, newest first, grouped by Pakistan-time day. */
 export function history(uid: number, days = 30, limit = 400) {
-  const since = now() - days * 86_400_000;
+  const since = now() - days * DAY;
   const ev: HistoryEvent[] = [
     ...(
       db

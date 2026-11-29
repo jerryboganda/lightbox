@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotionConfig } from 'motion/react';
 import { navigate } from 'astro:transitions/client';
 import {
   BookOpenText,
@@ -14,6 +14,8 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { Plan, Step } from '../../server/planner';
+import { dayKey } from '../../lib/time';
+import { calm } from './calm';
 
 const ICON = {
   review: Layers,
@@ -24,30 +26,29 @@ const ICON = {
   toacs: Images,
 } as const;
 const BUDGETS = [15, 30, 60];
-const today = () => new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
 const KEY = 'lb-plan-done';
 
 function readDone(): Set<string> {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return new Set(v.day === today() ? v.ids : []);
+    return new Set(v.day === dayKey() ? v.ids : []);
   } catch {
     return new Set();
   }
 }
 const saveDone = (s: Set<string>) => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ day: today(), ids: [...s] }));
+    localStorage.setItem(KEY, JSON.stringify({ day: dayKey(), ids: [...s] }));
   } catch {}
 };
 
 /** Home hero: pick a time budget, get an ordered plan where every step opens a ready session. */
-export default function SmartToday({ initial }: { initial: Plan }) {
+function SmartToday({ initial }: { initial: Plan }) {
   const [plan, setPlan] = useState(initial);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [done, setDone] = useState<Set<string>>(new Set());
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   useEffect(() => setDone(readDone()), []);
 
   const pick = useCallback(
@@ -227,3 +228,5 @@ export default function SmartToday({ initial }: { initial: Plan }) {
     </section>
   );
 }
+
+export default calm(SmartToday);

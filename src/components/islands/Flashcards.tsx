@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/react';
 import { createEmptyCard, fsrs, Rating, type Card as FCard, type FSRS, type Grade } from 'ts-fsrs';
-import { get, set } from 'idb-keyval';
 import {
   ArrowLeft,
   CloudOff,
@@ -16,6 +15,12 @@ import {
   Zap,
 } from 'lucide-react';
 import '../../scripts/marks';
+import { reviewStore } from '../../scripts/review-store';
+import { keepPage } from '../../scripts/offline';
+import { fetchJson } from '../../lib/fetch-json';
+import LoadError from './LoadError';
+import { safePath } from '../../lib/safe-path';
+import { calm } from './calm';
 
 type Anki = {
   factId: string;
@@ -27,8 +32,6 @@ type Anki = {
   own?: { factId: string | null; path: string | null };
 };
 type Item = { factId: string; card: FCard; isNew: boolean; topic?: string };
-type Review = { factId: string; rating: Grade; reviewedAt: number; clientId: string };
-const OUTBOX = 'lb-srs-outbox';
 const makeScheduler = (r = 0.9) => fsrs({ request_retention: r, enable_fuzz: false });
 const RATINGS: [Grade, string, string, string][] = [
   [Rating.Again, 'Again', '1', 'bad'],
@@ -52,27 +55,10 @@ const fmt = (ms: number) => {
   return mo < 12 ? `${Math.round(mo)}mo` : `${(mo / 12).toFixed(1)}y`;
 };
 
-async function flush() {
-  const box: Review[] = (await get(OUTBOX)) || [];
-  if (!box.length || !navigator.onLine) return box.length;
-  try {
-    const r = await fetch('/api/srs/review', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(box),
-    });
-    if (r.ok) {
-      const left: Review[] = ((await get(OUTBOX)) || []).filter(
-        (x: Review) => !box.some((b) => b.clientId === x.clientId),
-      );
-      await set(OUTBOX, left);
-      return left.length;
-    }
-  } catch {}
-  return box.length;
-}
-
-export default function Flashcards() {
+function Flashcards({ uid }: { uid: number }) {
+  const [store] = useState(() => reviewStore(uid));
+  const [failed, setFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [deck, setDeck] = useState<Map<string, Anki>>(new Map());
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [flipped, setFlipped] = useState(false);
@@ -99,17 +85,33 @@ export default function Flashcards() {
 
   const load = useCallback(async () => {
     setQueue(null);
-    await flush();
+    setFailed(false);
+    await store.flush().catch(() => {});
     const p = new URLSearchParams(location.search);
     const qs = new URLSearchParams();
     for (const k of ['topic', 'sys']) {
       const v = p.get(k);
       if (v) qs.set(k, v);
     }
-    const [a, q] = await Promise.all([
-      fetch('/api/data/anki').then((r) => r.json()),
-      fetch('/api/srs/queue' + (String(qs) ? '?' + qs : '')).then((r) => r.json()),
-    ]);
+    // Online, the session is saved on this device; with no connection the saved one is used.
+    let a: Anki[], q: any;
+    try {
+      [a, q] = await Promise.all([
+        fetchJson<Anki[]>('/api/data/anki'),
+        fetchJson<any>('/api/srs/queue' + (String(qs) ? '?' + qs : '')),
+      ]);
+      store.save({ anki: a, queue: q }).catch(() => {});
+      keepPage('/practice/cards').catch(() => {});
+      setOffline(false);
+    } catch {
+      const saved = await store.saved<Anki[]>().catch(() => undefined);
+      if (!saved) {
+        setFailed(true);
+        return;
+      }
+      ({ anki: a, queue: q } = saved);
+      setOffline(true);
+    }
     const d = new Map<string, Anki>(a.map((c: Anki) => [c.factId, c]));
     // The user's own cards ('U<id>') travel with the queue.
     for (const [id, c] of Object.entries(
@@ -131,7 +133,7 @@ export default function Flashcards() {
     if (typeof q.leech === 'number') setLeech(q.leech);
     setPace(q.pace ?? null);
     const b = p.get('back');
-    setBack(b && b.startsWith('/') && !b.startsWith('//') ? b : null);
+    setBack(safePath(b));
     const f = p.get('focus');
     setFocus(f && d.has(f) ? f : null);
     // Planner sessions: ?only=due|new and ?limit=N keep a session to the size the plan promised.
@@ -152,15 +154,15 @@ export default function Flashcards() {
       else if (k < 0) items.unshift({ factId: f, card: createEmptyCard(new Date()), isNew: true });
     }
     setQueue(items);
-    setPending(((await get(OUTBOX)) || []).length);
-  }, []);
+    setPending((await store.pending()).length);
+  }, [store]);
 
   useEffect(() => {
     load();
-    const on = () => flush().then(setPending);
+    const on = () => store.flush().then(setPending);
     window.addEventListener('online', on);
     return () => window.removeEventListener('online', on);
-  }, [load]);
+  }, [load, store]);
 
   const cur = queue?.[0];
   const info = cur && deck.get(cur.factId);
@@ -200,13 +202,13 @@ export default function Flashcards() {
       if (!cur || !flipped) return;
       const now = new Date();
       const next = scheduler.current.next(cur.card, now, g).card;
-      const review: Review = {
+      await store.add({
         factId: cur.factId,
         rating: g,
         reviewedAt: now.getTime(),
         clientId: crypto.randomUUID(),
-      };
-      await set(OUTBOX, [...((await get(OUTBOX)) || []), review]);
+      });
+      store.reviewed(cur.factId, { ...next }).catch(() => {});
       navigator.vibrate?.(8);
       setDone((d) => ({ n: d.n + 1, again: d.again + (g === Rating.Again ? 1 : 0) }));
       setFlipped(false);
@@ -218,9 +220,9 @@ export default function Flashcards() {
           rest.splice(Math.min(rest.length, g === Rating.Again ? 3 : 6), 0, { ...cur, card: next, isNew: false });
         return rest;
       });
-      flush().then(setPending);
+      store.flush().then(setPending);
     },
-    [cur, flipped, x],
+    [cur, flipped, x, store],
   );
 
   useEffect(() => {
@@ -246,6 +248,15 @@ export default function Flashcards() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [flipped, rate]);
+
+  if (failed) return <LoadError what="your flashcards" onRetry={load} />;
+
+  const offlineNote = offline && (
+    <p className="flex items-center gap-1.5 text-xs text-signal" role="status">
+      <CloudOff size={14} aria-hidden="true" />
+      Offline: these are the cards saved on this device. Reviews sync when you reconnect.
+    </p>
+  );
 
   if (!queue)
     return (
@@ -279,6 +290,7 @@ export default function Flashcards() {
           />
         </svg>
         <h2 className="text-xl font-medium">{done.n ? 'Session complete' : 'Nothing due right now'}</h2>
+        {offlineNote}
         <p className="max-w-sm text-sm text-muted">
           {done.n ? (
             <>
@@ -334,6 +346,7 @@ export default function Flashcards() {
   const isLeech = !cur.isNew && cur.card.lapses >= leech;
   return (
     <div className="mx-auto max-w-2xl">
+      {offlineNote && <div className="mb-3">{offlineNote}</div>}
       <div className="flex items-center gap-3 text-sm text-muted">
         <span className="num">
           <span className="text-ink">{done.n}</span> / {total}
@@ -540,3 +553,5 @@ export default function Flashcards() {
     </div>
   );
 }
+
+export default calm(Flashcards);

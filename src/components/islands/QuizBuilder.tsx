@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { animate, motion, useReducedMotion } from 'motion/react';
+import { animate, motion, useReducedMotionConfig } from 'motion/react';
 import {
   ArrowRight,
   BookOpenCheck,
@@ -13,7 +13,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
-import { HISTORIES, matcher, STATUSES, type Filters, type Mine, type PoolItem } from '../../lib/quiz';
+import { HISTORIES, matcher, paperPreset, STATUSES, type Filters, type Mine, type PoolItem } from '../../lib/quiz';
+import { calm } from './calm';
 
 interface Props {
   pool: PoolItem[];
@@ -35,11 +36,13 @@ type Body = {
 };
 const ease = [0.16, 1, 0.3, 1] as const;
 const NONE: Filters = { papers: [], systems: [], status: [], history: 'any' };
+/** Exams start from keyed questions, so they can be scored. */
+const KEYED: Filters = { ...NONE, status: ['keyed'] };
 
 function Count({ n }: { n: number }) {
   const ref = useRef<HTMLSpanElement>(null),
     prev = useRef(n),
-    reduce = useReducedMotion();
+    reduce = useReducedMotionConfig();
   useEffect(() => {
     const from = prev.current,
       el = ref.current;
@@ -77,9 +80,21 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-export default function QuizBuilder(p: Props) {
-  const [f, setF] = useState<Filters>(NONE);
+function QuizBuilder(p: Props) {
+  const [f, setF] = useState<Filters>(p.mode === 'exam' ? KEYED : NONE);
   const [mode, setMode] = useState(p.mode);
+  // Whether "Has a key" is on only because of exam mode, so switching back to practice takes it off again.
+  const auto = useRef(p.mode === 'exam');
+  const switchMode = (m: Props['mode']) => {
+    setMode(m);
+    if (m === 'exam' && !f.status.length) {
+      auto.current = true;
+      setF({ ...f, status: ['keyed'] });
+    } else if (m === 'quiz' && auto.current) {
+      auto.current = false;
+      setF({ ...f, status: [] });
+    }
+  };
   const [count, setCount] = useState(20);
   const [shuffle, setShuffle] = useState(true);
   const [shuffleOptions, setShuffleOptions] = useState(false);
@@ -95,30 +110,20 @@ export default function QuizBuilder(p: Props) {
   const min = Math.min(5, avail);
   const n = Math.max(min, Math.min(count, avail));
   const scored = list.filter((x) => x.keyed).length;
+  const unscorable = mode === 'exam' && avail > 0 && !scored;
+  const base = mode === 'exam' ? KEYED : NONE;
   const minutes = mode === 'exam' ? (timing === 'per' ? Math.ceil((per * n) / 60) : total) : 0;
 
   const presets = useMemo(() => {
     const c = (g: Partial<Filters>) => p.pool.filter(matcher({ ...NONE, ...g }, p.mine)).length;
     return [
-      ...p.papers.map(([k, label]) => {
-        const all = c({ papers: [k] });
-        return {
-          key: k,
-          icon: FileText,
-          title: 'Full paper',
-          sub: label,
-          meta: `${all} questions · ${all} min`,
-          timed: true,
-          n: all,
-          body: {
-            mode: 'exam',
-            filters: { papers: [k] },
-            count: all,
-            perQuestion: 60,
-            title: `Full paper · ${label}`,
-          } as Body,
-        };
-      }),
+      ...p.papers.map(([k, label]) => ({
+        key: k,
+        icon: FileText,
+        title: 'Full paper',
+        sub: label,
+        ...paperPreset(p.pool, k, label),
+      })),
       {
         key: 'quick',
         icon: Zap,
@@ -268,7 +273,10 @@ export default function QuizBuilder(p: Props) {
                 f.status.includes(k),
                 l,
                 count$({ status: [k] }),
-                () => setF({ ...f, status: toggle(f.status, k) }),
+                () => {
+                  auto.current = false;
+                  setF({ ...f, status: toggle(f.status, k) });
+                },
                 k,
               ),
             )}
@@ -288,8 +296,15 @@ export default function QuizBuilder(p: Props) {
               ))}
             </div>
           </Group>
-          {(f.papers.length + f.systems.length + f.status.length > 0 || f.history !== 'any') && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF(NONE)}>
+          {JSON.stringify(f) !== JSON.stringify(base) && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                auto.current = mode === 'exam';
+                setF(base);
+              }}
+            >
               Clear filters
             </button>
           )}
@@ -368,11 +383,11 @@ export default function QuizBuilder(p: Props) {
 
           <div className="divider my-5" />
           <div className="seg grid w-full grid-cols-2" role="radiogroup" aria-label="Mode">
-            <button type="button" role="radio" aria-checked={mode === 'quiz'} onClick={() => setMode('quiz')}>
+            <button type="button" role="radio" aria-checked={mode === 'quiz'} onClick={() => switchMode('quiz')}>
               <BookOpenCheck size={14} className="mr-1.5 inline" />
               Practice
             </button>
-            <button type="button" role="radio" aria-checked={mode === 'exam'} onClick={() => setMode('exam')}>
+            <button type="button" role="radio" aria-checked={mode === 'exam'} onClick={() => switchMode('exam')}>
               <Clock3 size={14} className="mr-1.5 inline" />
               Exam
             </button>
@@ -436,7 +451,7 @@ export default function QuizBuilder(p: Props) {
           <button
             type="button"
             className="btn btn-primary mt-5 w-full justify-center"
-            disabled={!avail || !!busy}
+            disabled={!avail || !!busy || unscorable}
             onClick={custom}
           >
             {busy === 'custom' ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -449,6 +464,11 @@ export default function QuizBuilder(p: Props) {
             </p>
           )}
           {!avail && <p className="mt-3 text-sm text-muted">No questions match. Loosen a filter.</p>}
+          {unscorable && (
+            <p className="mt-3 text-sm text-muted">
+              None of these has an answer key, so an exam could not be scored. Switch to Practice.
+            </p>
+          )}
         </aside>
       </section>
 
@@ -460,7 +480,7 @@ export default function QuizBuilder(p: Props) {
           type="button"
           tabIndex={-1}
           className="btn btn-primary btn-sm ml-auto"
-          disabled={!avail || !!busy}
+          disabled={!avail || !!busy || unscorable}
           onClick={custom}
         >
           {startLabel}
@@ -470,3 +490,5 @@ export default function QuizBuilder(p: Props) {
     </div>
   );
 }
+
+export default calm(QuizBuilder);

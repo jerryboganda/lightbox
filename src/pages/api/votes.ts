@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { voteComment } from '../../server/class';
-import { fail, intId, readBody } from '../../server/personal';
+import { fail, intId, readBody } from '../../server/http';
 
 // { type: 'comment', id, on } → { votes, mine }
 export const POST: APIRoute = async ({ request, locals }) => {

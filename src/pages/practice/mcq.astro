@@ -1,9 +1,17 @@
 ---
 import App from '../../layouts/App.astro';
 import McqPlayer from '../../components/islands/McqPlayer';
+import { mcqById } from '../../lib/data';
+import { isPlayable } from '../../lib/quiz';
+import { mcqHref } from '../../lib/sources';
 import '../../styles/practice.css';
+
+// A link to a question the player cannot show says so, instead of opening a different question.
+const q = Astro.url.searchParams.get('q')?.slice(0, 40);
+const asked = q ? mcqById.get(q) : undefined;
+const missing = q && !(asked && isPlayable(asked)) ? { qid: q, href: asked ? mcqHref(asked) : null } : null;
 ---
 
 <App title="MCQs" crumbs={[{ label: 'Practice', href: '/practice' }]}>
-  <McqPlayer client:load />
+  <McqPlayer client:load missing={missing} />
 </App>

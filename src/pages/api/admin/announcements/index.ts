@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { announce, denied, isAdmin, reply } from '../../../../server/admin';
-import { readBody } from '../../../../server/personal';
+import { announce, denied, isAdmin } from '../../../../server/admin';
+import { reply, readBody } from '../../../../server/http';
 
 // { body, notify?: boolean }
 export const POST: APIRoute = async ({ request, locals }) => {

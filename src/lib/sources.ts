@@ -1,6 +1,8 @@
 // Server-only: original page text for the source viewer (~600 KB). Never import from a client island.
 import pagetextJson from '../data/pagetext.json';
-import { coverage, pages, shortFile, type PageRow } from './data';
+import { coverage, pages, shortFile, type Mcq, type PageRow } from './data';
+import { fileKey } from './page-key';
+import { isPlayable } from './quiz';
 
 const pagetext = pagetextJson as Record<string, string>;
 export const pageText = (file: string, unit: number): string | null => pagetext[`${file}|${unit}`] ?? null;
@@ -38,19 +40,21 @@ export const fileFromSlug = (slug: string) => fileOf.get(slug);
 export const sourceHref = (file: string, unit: number) =>
   slugOf.has(file) ? `/sources/${slugOf.get(file)}/${unit}` : null;
 
+// Questions name the pipeline's unit file, so their source file is found by page key.
+const fileByKey = new Map(fileOrder.map((f) => [fileKey(f), f]));
+/** Where a question can be seen: the player for the ones it can show, else the paper page the question was printed on. */
+export const mcqHref = (m: Pick<Mcq, 'qid' | 'file' | 'unit' | 'options'>) => {
+  if (isPlayable(m)) return `/practice/mcq?q=${encodeURIComponent(m.qid)}`;
+  const file = fileByKey.get(fileKey(m.file));
+  return (file && sourceHref(file, m.unit)) || '/practice/mcq';
+};
+
 const UNIT: Record<string, string> = { pages: 'Page', slides: 'Slide', parts: 'Part', images: 'Image' };
 export const unitWord = (file: string) => UNIT[kindOf(file)] ?? 'Page';
 export const isImageFile = (file: string) => kindOf(file) === 'images';
 // textSource is '' for slides read from the deck itself, else the text layer or the OCR model used.
 export const textLabel = (src: string, text: string) =>
   !text.trim() ? 'No text' : !src || src === 'text-layer' ? 'Text layer' : 'OCR';
-
-// MCQ units are named like FINAL_IMM_Feb_2025-2__u003.txt; this is the same file's stem.
-export const mcqStem = (file: string) =>
-  file
-    .replace(/\.[a-z0-9]+$/i, '')
-    .replace(/[^A-Za-z0-9-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
 
 /** Verbatim page text as lines of segments. Long lines are cut at sentence ends so a highlight stays tight; joining every segment gives the text back (minus \r). */
 export function segment(text: string) {

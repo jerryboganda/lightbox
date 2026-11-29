@@ -11,7 +11,7 @@ Object.assign(process.env, { ...loadEnv(process.env.NODE_ENV || 'development', p
 export default defineConfig({
   site: 'https://lightbox.polytronx.com',
   output: 'server',
-  adapter: node({ mode: 'standalone' }),
+  adapter: node({ mode: 'standalone', bodySizeLimit: 1024 * 1024 }),
   integrations: [react()],
   // Behind Nginx Proxy Manager + Cloudflare: trust X-Forwarded-Host/Proto for our own domain so the CSRF origin check matches.
   security: { checkOrigin: true, allowedDomains: [{ hostname: 'lightbox.polytronx.com', protocol: 'https' }] },

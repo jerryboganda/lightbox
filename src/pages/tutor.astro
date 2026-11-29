@@ -3,7 +3,7 @@ import App from '../layouts/App.astro';
 import TutorChat, { type ChatRow, type TopicRef } from '../components/islands/TutorChat';
 import { aiEnabled, chatMessages, chatTopic, getChat, listChats, quota, topicFacts } from '../server/ai';
 import { analytics } from '../server/analytics';
-import { intId } from '../server/personal';
+import { intId } from '../server/http';
 import { topicBySlug, topics, type Topic } from '../lib/data';
 
 const u = Astro.locals.user!;

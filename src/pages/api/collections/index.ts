@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { createCollection, fail, item, listCollections, readBody, setCollectionItem } from '../../../server/personal';
+import { createCollection, item, listCollections, setCollectionItem } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // ?type=&id= adds a `has` flag per collection for that item.
 export const GET: APIRoute = ({ locals, url }) => {

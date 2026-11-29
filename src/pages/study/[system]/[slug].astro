@@ -2,6 +2,9 @@
 import App from '../../../layouts/App.astro';
 import Icon from '../../../components/Icon.astro';
 import Status from '../../../components/Status.astro';
+import LineDot from '../../../components/LineDot.astro';
+import Legend from '../../../components/Legend.astro';
+import ViewSwitch from '../../../components/ViewSwitch.astro';
 import FactPop from '../../../components/FactPop.astro';
 import MarkToggle from '../../../components/MarkToggle.astro';
 import CollectMenu from '../../../components/islands/CollectMenu';
@@ -10,18 +13,24 @@ import Thread from '../../../components/islands/Thread';
 import AiGenerate from '../../../components/islands/AiGenerate';
 import TopicAids, { type Aid, type AidKind } from '../../../components/islands/TopicAids';
 import { aiEnabled, cachedAid, myVote } from '../../../server/ai';
-import { cardByFact, factById, mcqs, topics, topicBySlug, SYSTEMS, LABELS } from '../../../lib/data';
-import { deckStatus, factStates, noteVisit, visitPos, type FactState } from '../../../server/progress';
-import { compareWith, inPlayer } from '../../../server/study';
+import { cardByFact, factById, mcqs, topics, topicBySlug, SYSTEMS, LABELS, isEditionClash } from '../../../lib/data';
+import { deckStatus, factStates, visitPos, type FactState } from '../../../server/progress';
+import { compareWith } from '../../../server/study';
+import { isPlayable } from '../../../lib/quiz';
 import { mcqTopics } from '../../../server/analytics';
 import { sourceHref } from '../../../lib/sources';
+import { host } from '../../../lib/text';
+import { dayKey } from '../../../lib/time';
 
 const { system, slug } = Astro.params;
 const t = topicBySlug.get(slug!);
 if (!t || t.system !== system) return Astro.redirect(`/study/${system ?? ''}`);
-noteVisit(Astro.locals.user!.id, 'topic', Astro.url.pathname, t.title);
 
 const ids = [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))];
+const clash = (id: string) => {
+  const f = factById.get(id);
+  return !!f && isEditionClash(f);
+};
 const fs = ids.map((id) => factById.get(id)!).filter(Boolean);
 const deck = deckStatus(Astro.locals.user!.id, ids);
 const toLearn = deck.cards - deck.inDeck;
@@ -50,7 +59,7 @@ const recall = fs.filter((f) => f.label !== 'disputed' && cardByFact.has(f.id));
 const checks = (
   recall.length <= 5 ? recall : [0, 1, 2, 3, 4].map((k) => recall[Math.floor((k * recall.length) / 5)])
 ).map((f) => cardByFact.get(f.id)!);
-const pastQs = mcqs.filter((m) => inPlayer(m) && mcqTopics.get(m.qid)?.includes(t.slug)).slice(0, 6);
+const pastQs = mcqs.filter((m) => isPlayable(m) && mcqTopics.get(m.qid)?.includes(t.slug)).slice(0, 6);
 const sources = [...new Set(fs.flatMap((f) => f.sources))];
 const files = [
   ...new Map(
@@ -65,15 +74,8 @@ const anchor = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const counts = ['cited', 'agreed', 'unchecked', 'disputed']
   .map((l) => [l, fs.filter((f) => f.label === l).length] as const)
   .filter(([, n]) => n);
-const host = (u: string) => {
-  try {
-    return new URL(u).hostname.replace(/^www\./, '');
-  } catch {
-    return u;
-  }
-};
 const peers = compareWith(t);
-const printedAt = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+const printedAt = dayKey();
 const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
 // AI study aids someone already made come with the page, so they open instantly and cost no request.
 const aiOn = aiEnabled();
@@ -98,11 +100,11 @@ for (const k of AID_KINDS) {
 >
   <div class="readbar" aria-hidden="true" data-no-print></div>
   <div class="reader">
-    <article class="min-w-0">
+    <article class="min-w-0" data-visit>
       <header class="reveal" style="--i:0">
         <p class="print-only print-kicker">Lightbox · {SYSTEMS[t.system].label} · topic note</p>
         <h1 class="text-[1.75rem] font-medium leading-tight sm:text-[2rem]">{t.title}</h1>
-        <p class="mt-2 max-w-[65ch] text-[1.0625rem] text-muted">{t.oneLiner}</p>
+        <p class="longform mt-2 text-muted">{t.oneLiner}</p>
         <div class="mt-4 flex flex-wrap items-center gap-2">
           {counts.map(([l, n]) => (
             <span class={`badge s-${l}`}>
@@ -111,6 +113,10 @@ for (const k of AID_KINDS) {
           ))}
           <span class="text-xs text-faint">
             from {files.length} source page{files.length === 1 ? '' : 's'}
+          </span>
+          <span class="ml-auto flex flex-wrap items-center gap-2" data-no-print>
+            <Legend />
+            <ViewSwitch />
           </span>
         </div>
         {started && (
@@ -225,10 +231,10 @@ for (const k of AID_KINDS) {
               const paper = b.text.startsWith('Paper differs:');
               const ms = started ? mastery(b.ids) : undefined;
               return (
-                <li class:list={['point', { paper }]} data-fact={b.ids[0]}>
-                  <span class={`dot s-${b.label ?? 'neutral'}`} aria-hidden="true"></span>
+                <li class:list={['point', { paper }]} data-fact={b.ids[0]} data-line>
+                  <LineDot label={b.label} />
                   <div class="min-w-0 flex-1">
-                    <p class="max-w-[68ch] leading-relaxed">
+                    <p class="longform">
                       {paper ? (
                         <>
                           <span class="font-medium text-signal">Paper differs. </span>
@@ -238,8 +244,9 @@ for (const k of AID_KINDS) {
                         b.text
                       )}
                     </p>
-                    <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <div class="line-meta mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Status label={b.label} />
+                      {b.ids.some((id) => clash(id)) && <Status label="edition" />}
                       {b.ids.map((id) => (
                         <FactPop id={id} />
                       ))}
@@ -429,6 +436,7 @@ for (const k of AID_KINDS) {
 </App>
 
 <script>
+  import { reduced } from '../../../scripts/motion';
   function toc() {
     const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] a')];
     if (!links.length) return;
@@ -462,7 +470,7 @@ for (const k of AID_KINDS) {
     const max = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
     if (chip)
       chip.onclick = () => {
-        scrollTo({ top: Number(chip.dataset.resume) * max(), behavior: 'smooth' });
+        scrollTo({ top: Number(chip.dataset.resume) * max(), behavior: reduced() ? 'auto' : 'smooth' });
         chip.remove();
       };
     if (!document.querySelector('.readbar')) return;
@@ -602,7 +610,7 @@ for (const k of AID_KINDS) {
           u.onstart = () => {
             document.querySelectorAll('.point.reading').forEach((p) => p.classList.remove('reading'));
             el?.classList.add('reading');
-            el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            el?.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
           };
           if (i === all.length - 1) u.onend = stop;
           synth.speak(u);
@@ -813,9 +821,6 @@ for (const k of AID_KINDS) {
   :global([data-focus='on']) .point p {
     font-size: 1.0625rem;
     line-height: 1.85;
-  }
-  :global([data-focus='on']) .point .dot {
-    margin-top: 0.78rem;
   }
   :global([data-focus='on']) .reader h1 {
     font-size: 2.15rem;

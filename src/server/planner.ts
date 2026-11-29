@@ -1,7 +1,8 @@
 import { db, now } from './db';
 import { cards, SYSTEMS, systemOrder, topics } from '../lib/data';
 import { matcher } from '../lib/quiz';
-import { dayKey, daysUntil, factSystem, getGoals, SHORT, weakOnly } from './analytics';
+import { dayKey, daysUntil } from '../lib/time';
+import { factSystem, getGoals, SHORT, weakOnly } from './analytics';
 import { mine, pool } from './exams';
 import { dueMistakes } from './mistakes';
 import { byConfidence, getProfile } from './profile';

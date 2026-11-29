@@ -2,14 +2,15 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, Scale } from 'lucide-react';
-import { AiState, AiText, Thinking, quotaText, useAiStream, useReveal } from './AiText';
+import { AiState, AiText, CutOff, Thinking, quotaText, useAiStream, useReveal } from './AiText';
+import { calm } from './calm';
 
 export interface AiDisputeSummaryProps {
   itemType: 'mcq' | 'fact';
   itemId: string;
 }
 
-export default function AiDisputeSummary({ itemType, itemId }: AiDisputeSummaryProps) {
+function AiDisputeSummary({ itemType, itemId }: AiDisputeSummaryProps) {
   const [open, setOpen] = useState(false);
   const s = useAiStream('/api/ai/dispute');
   const pid = useId();
@@ -56,7 +57,7 @@ export default function AiDisputeSummary({ itemType, itemId }: AiDisputeSummaryP
             <div className="mt-3 text-[0.9rem]" aria-live="polite" aria-busy={live || revealing}>
               {s.phase === 'wait' && (
                 <div className="grid gap-2.5">
-                  <Thinking label="Weighing both sides…" />
+                  <Thinking label="Weighing both sides…" since={s.since} waiting={s.waiting} />
                   <span className="skeleton ai-scan block h-3.5 w-11/12" />
                   <span className="skeleton block h-3.5 w-3/4" />
                 </div>
@@ -64,14 +65,17 @@ export default function AiDisputeSummary({ itemType, itemId }: AiDisputeSummaryP
               {s.text && <AiText text={shown} cites={s.phase === 'done' ? [] : null} caret={live || revealing} />}
               {s.phase === 'error' && (
                 <div className={s.text ? 'mt-3' : ''}>
-                  <AiState status={s.status} error={s.error} onRetry={start} />
+                  <AiState status={s.status} error={s.error} code={s.code} onRetry={start} />
                 </div>
               )}
             </div>
             {s.phase === 'done' && !revealing && (
-              <p className="ai-note mt-3">
-                {s.done?.cached ? 'Shared with the class · no AI request used' : quotaText(s.done?.quota)}
-              </p>
+              <div className="mt-3 grid gap-1">
+                <CutOff cut={s.done?.cut} onAgain={start} />
+                <p className="ai-note">
+                  {s.done?.cached ? 'Shared with the class · no AI request used' : quotaText(s.done?.quota)}
+                </p>
+              </div>
             )}
           </motion.div>
         )}
@@ -79,3 +83,5 @@ export default function AiDisputeSummary({ itemType, itemId }: AiDisputeSummaryP
     </div>
   );
 }
+
+export default calm(AiDisputeSummary);

@@ -21,15 +21,18 @@ const prefs = [
     ['full', 'Full'],
     ['reduced', 'Reduced'],
   ]),
-  seg('lb-density', [
-    ['comfortable', 'Comfortable'],
-    ['compact', 'Compact'],
+  seg('lb-view', [
+    ['quiet', 'Quiet'],
+    ['detailed', 'Detailed'],
   ]),
 ];
 const prefLabels: Record<string, [string, string]> = {
   'lb-theme': ['Theme', 'System follows your device.'],
   'lb-motion': ['Motion', 'Reduced keeps fades and feedback but removes movement.'],
-  'lb-density': ['Density', 'Compact fits more rows in lists and tables.'],
+  'lb-view': [
+    'Note view',
+    'Quiet shows a dot on every line and a badge only where care is needed; tap a line for its fact IDs.',
+  ],
 };
 const prof = getProfile(user.id);
 const pushKey = vapid()?.pub ?? '';
@@ -186,7 +189,9 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
 
         <section class="reveal panel mt-5 p-5 sm:p-6" style="--i:4">
           <h2 class="font-medium">Preferences</h2>
-          <p class="mt-1 text-sm text-muted">Saved on this device.</p>
+          <p class="mt-1 text-sm text-muted">
+            Theme, text size and note view follow your account. Motion stays on this device.
+          </p>
           <div class="mt-5 divide-y divide-line">
             {prefs.map((s) => (
               <div class="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-center sm:justify-between">
@@ -288,16 +293,11 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
         return d;
       }
     };
-    const set = (k: string, v: string) => {
-      try {
-        localStorage.setItem(k, v);
-      } catch {}
-      (window as any).lbApplyPrefs?.();
-    };
+    const set = (k: string, v: string) => (window as any).lbSetPref?.(k, v);
     const defaults: Record<string, string> = {
       'lb-theme': 'system',
       'lb-motion': 'system',
-      'lb-density': 'comfortable',
+      'lb-view': 'quiet',
     };
     document.querySelectorAll<HTMLElement>('[data-pref]').forEach((g) => {
       const k = g.dataset.pref!;

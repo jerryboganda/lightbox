@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { bulkAdd, denied, isAdmin, reply } from '../../../../server/admin';
-import { readBody } from '../../../../server/personal';
+import { bulkAdd, denied, isAdmin } from '../../../../server/admin';
+import { reply, readBody } from '../../../../server/http';
 
 // { text: "username, Display Name\n..." } -> { created: [{ username, name, password }], users }
 export const POST: APIRoute = async ({ request, locals }) => {

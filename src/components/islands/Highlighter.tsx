@@ -10,6 +10,7 @@ import { askPrompt, stashAsk } from '../../lib/askAi';
 import { reduced } from '../../scripts/motion';
 import { ReportDialog, type ReportTarget } from './ReportButton';
 import '../../styles/personal.css';
+import { calm } from './calm';
 
 type Color = 'amber' | 'cyan' | 'green' | 'violet';
 const COLORS: Color[] = ['amber', 'cyan', 'green', 'violet'];
@@ -217,7 +218,7 @@ function searchFor(q: string) {
 
 const applied = new WeakSet<HTMLElement>();
 
-export default function Highlighter() {
+function Highlighter() {
   const [sel, setSel] = useState<Sel | null>(null);
   const [edit, setEdit] = useState<{ id: number; phone: boolean; focusNote: boolean } | null>(null);
   const [note, setNote] = useState('');
@@ -884,3 +885,5 @@ export default function Highlighter() {
     </>
   );
 }
+
+export default calm(Highlighter);

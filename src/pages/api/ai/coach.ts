@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { coachAnswer, follow, sse } from '../../../server/ai';
 import { itemsOf, own, toacsStations } from '../../../server/exams';
-import { fail, intId, readBody } from '../../../server/personal';
+import { fail, intId, readBody } from '../../../server/http';
 
 // { exam, item, answer } -> text/event-stream. Marks a private TOACS answer against the station's facts; nothing is saved.
 export const POST: APIRoute = async ({ request, locals }) => {

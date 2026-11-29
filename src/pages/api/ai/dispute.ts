@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { follow, sse, summariseDispute } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { itemType: 'mcq' | 'fact', itemId } -> text/event-stream, from the item's recorded fields only.
 export const POST: APIRoute = async ({ request, locals }) => {

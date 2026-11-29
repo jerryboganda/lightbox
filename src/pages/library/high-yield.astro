@@ -4,11 +4,12 @@ import Icon from '../../components/Icon.astro';
 import Status from '../../components/Status.astro';
 import { LABELS } from '../../lib/data';
 import { highYield } from '../../server/highyield';
+import { dayKey } from '../../lib/time';
 
 const user = Astro.locals.user!;
 const { topics, facts } = highYield(user.id);
 const sources = [...new Set(facts.flatMap((f) => f.fact.sources))].sort();
-const printedAt = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+const printedAt = dayKey();
 const empty = !topics.length && !facts.length;
 ---
 
@@ -95,7 +96,7 @@ const empty = !topics.length && !facts.length;
           <ol class="flist">
             {facts.map((f) => (
               <li>
-                <p>{f.fact.fact}</p>
+                <p class="longform">{f.fact.fact}</p>
                 <p class="meta-line">
                   <Status label={f.fact.label} />
                   <span class="num ids">{f.fact.id}</span>
@@ -124,7 +125,7 @@ const empty = !topics.length && !facts.length;
               <h3 class="s-head">{s.heading}</h3>
               <ul class="bullets">
                 {s.lines.map((b) => (
-                  <li class:list={['pbullet', { hot: b.hot }]}>
+                  <li class:list={['pbullet longform', { hot: b.hot }]}>
                     <span>{b.text}</span>
                     <span class="meta">
                       {b.hot && <span class="hot-tag">Missed</span>}

@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { mcqPoll, pollById, pollView } from '../../../server/class';
-import { fail, intId } from '../../../server/personal';
+import { fail, intId } from '../../../server/http';
 
 // ?mcq=<qid> → that MCQ's class poll (created on first request; disputed or unkeyed MCQs only). ?id=<n> → any poll.
 export const GET: APIRoute = ({ locals, url }) => {

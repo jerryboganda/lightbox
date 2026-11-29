@@ -1,10 +1,16 @@
 import { db, now } from './db';
 import { notify } from './notify';
-import { DAY, dayKey, dayStart, factTopics, mcqTopics } from './analytics';
-import { frozenByUser } from './streaks';
-import { intId, item, itemInfo, text, validPath } from './personal';
-import { factById, mcqs, topicBySlug } from '../lib/data';
+import { DAY, dayStart } from '../lib/time';
+import { factTopics, mcqTopics } from './analytics';
+import { activeDays, freezeStates, peekStreak, STUDY_WINDOW } from './streaks';
+import { freezeState } from '../lib/streak';
+import { intId } from './http';
+import { item, itemInfo } from './personal';
+import { text, clip } from '../lib/text';
+import { pagePath } from '../lib/safe-path';
+import { factById, mcqById, topicBySlug } from '../lib/data';
 import type { SessionUser } from './auth';
+import { isPlayable } from '../lib/quiz';
 
 // Class layer: discussion threads, upvotes, reports, notifications, polls and the leaderboard.
 // Everything here is user text: it is stored and served as plain text and never shown as verified.
@@ -36,8 +42,6 @@ export const LIMITS = {
 
 type Fail = { error: string; status: number };
 const fail = (error: string, status = 400): Fail => ({ error, status });
-const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 const isDisputed = (id: string) => mcqById.get(id)?.verdict === 'DISPUTED' || factById.get(id)?.status === 'disputed';
 
 /** A thread target named by the client: a real fact, topic, MCQ or image, or a disputed MCQ or fact. */
@@ -266,7 +270,7 @@ export function fileReport(u: Actor, b: Record<string, unknown>): { id: number }
       .prepare(
         'INSERT INTO reports (user_id, item_type, item_id, kind, body, quote, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(u.id, target.type, target.id, kind, body, quote, validPath(b.path), now()).lastInsertRowid,
+      .run(u.id, target.type, target.id, kind, body, quote, pagePath(b.path), now()).lastInsertRowid,
   );
   notify(
     'admins',
@@ -347,7 +351,7 @@ const options = (json: string) => {
 const isOpen = (p: PollRow) => !p.closed && (!p.closes_at || p.closes_at > now());
 export const pollEligible = (qid: string) => {
   const m = mcqById.get(qid);
-  return !!m && Object.keys(m.options).length >= 2 && (m.verdict === 'DISPUTED' || !m.key);
+  return !!m && isPlayable(m) && (m.verdict === 'DISPUTED' || !m.key);
 };
 
 /** The class poll for a disputed or unkeyed MCQ, created on first request. */
@@ -526,26 +530,10 @@ function compute(board: Board): Standing[] {
     WHERE v.item_type = 'comment' AND c.deleted = 0 AND c.hidden = 0 AND v.created_at >= ? GROUP BY c.user_id`,
     since,
   );
-  // Streak: consecutive days with a review or an answer, counted back from today (or yesterday), as on the home page.
-  // Days bridged by a streak freeze keep the run alive without counting.
-  const frozen = frozenByUser();
-  const days = new Map<number, Set<string>>();
-  for (const r of db
-    .prepare(
-      `SELECT user_id id, t FROM (SELECT user_id, reviewed_at t FROM srs_log WHERE reviewed_at >= ? UNION ALL SELECT user_id, created_at FROM mcq_attempts WHERE created_at >= ?)
-    GROUP BY user_id, (t + 18000000) / 86400000`,
-    )
-    .all(today - 31 * DAY, today - 31 * DAY) as { id: number; t: number }[])
-    (days.get(r.id) ?? days.set(r.id, new Set()).get(r.id)!).add(dayKey(r.t));
-  const streak = (id: number) => {
-    const s = days.get(id),
-      f = frozen.get(id);
-    let n = 0;
-    if (s)
-      for (let d = s.has(dayKey(t)) ? t : t - DAY; s.has(dayKey(d)) || f?.has(dayKey(d)); d -= DAY)
-        if (s.has(dayKey(d))) n++;
-    return n;
-  };
+  // The same streak Home shows (freezes included), without saving anyone's freeze.
+  const days = activeDays(t - STUDY_WINDOW),
+    freezes = freezeStates();
+  const streak = (id: number) => peekStreak(days.get(id) ?? new Set(), freezes.get(id) ?? freezeState(null), t).streak;
   const users = db.prepare('SELECT id, display_name name, role FROM users WHERE disabled = 0').all() as {
     id: number;
     name: string;

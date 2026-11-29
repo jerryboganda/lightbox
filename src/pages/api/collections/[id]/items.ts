@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { fail, intId, item, readBody, reorderCollection, setCollectionItem } from '../../../../server/personal';
+import { fail, intId, readBody } from '../../../../server/http';
+import { item, reorderCollection, setCollectionItem } from '../../../../server/personal';
 
 // Add or remove one item: { type, id, on: boolean }
 export const POST: APIRoute = async ({ request, locals, params }) => {

@@ -1,6 +1,7 @@
 import { hash, verify } from '@node-rs/argon2';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { audit, db, now } from './db';
+import { DAY } from '../lib/time';
 
 export type Role = 'admin' | 'member';
 export interface SessionUser {
@@ -14,7 +15,6 @@ export interface SessionUser {
 }
 
 export const COOKIE = 'lb_session';
-const DAY = 86_400_000;
 const TTL = 30 * DAY;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -38,6 +38,7 @@ export function validatePassword(pw: string) {
 export const validUsername = (u: string) => /^[a-z0-9][a-z0-9._-]{2,31}$/i.test(u);
 
 export function createSession(userId: number, userAgent = '') {
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now()); // expired ones are never read again
   const token = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?)').run(
     sha(token),
@@ -83,13 +84,19 @@ export function throttled(key: string) {
   const f = fails.get(key);
   return !!f && f.n >= 8 && f.until > now();
 }
-function noteFail(key: string) {
-  const f = fails.get(key);
-  const n = f && f.until > now() ? f.n + 1 : 1;
+export function noteFail(key: string) {
+  for (const [k, f] of fails) if (f.until <= now()) fails.delete(k);
+  const n = (fails.get(key)?.n ?? 0) + 1;
+  fails.delete(key); // re-added last, so the oldest key is always first
   fails.set(key, { n, until: now() + 15 * 60_000 });
+  if (fails.size > THROTTLE_KEYS) fails.delete(fails.keys().next().value!);
 }
+const THROTTLE_KEYS = 5000;
+export const throttleSize = () => fails.size;
 
 export async function login(username: string, password: string, ip: string, ua: string) {
+  // Absurdly long input is refused before it reaches the throttle or the password hash.
+  if (username.length > 64 || password.length > 1024) return { error: 'Wrong username or password.' } as const;
   const key = `${ip}|${username.toLowerCase()}`;
   if (throttled(key)) return { error: 'Too many attempts. Wait 15 minutes and try again.' } as const;
   const u = db.prepare('SELECT id, password_hash, disabled FROM users WHERE username = ?').get(username) as any;

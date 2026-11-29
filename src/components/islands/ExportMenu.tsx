@@ -1,6 +1,6 @@
 // "Export" button + dialog: pick a card scope (when given several) and a format, see the count, download. Place with client:idle.
 import { useEffect, useId, useRef, useState } from 'react';
-import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { animate, AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import {
   Bookmark,
   Check,
@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import type { Scope } from '../../server/exports';
 import '../../styles/exports.css';
+import { plural } from '../../lib/text';
+import { calm } from './calm';
 
 export interface ExportMenuProps {
   scopes: Scope[];
@@ -54,12 +56,11 @@ const FORMATS = [
 ] as const;
 const ease = [0.16, 1, 0.3, 1] as const;
 const kindOf = (scope: string) => scope.split(':')[0] as Kind;
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function Count({ n }: { n: number }) {
   const ref = useRef<HTMLSpanElement>(null),
     prev = useRef(n),
-    reduce = useReducedMotion();
+    reduce = useReducedMotionConfig();
   useEffect(() => {
     const from = prev.current,
       el = ref.current;
@@ -80,10 +81,10 @@ function Count({ n }: { n: number }) {
   return <span ref={ref}>{n}</span>;
 }
 
-export default function ExportMenu({ scopes, trigger = 'Export', className = 'btn btn-sm' }: ExportMenuProps) {
+function ExportMenu({ scopes, trigger = 'Export', className = 'btn btn-sm' }: ExportMenuProps) {
   const uid = useId().replace(/:/g, '');
   const dlg = useRef<HTMLDialogElement>(null);
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const kinds = KINDS.filter((x) => scopes.some((s) => kindOf(s.scope) === x.k));
   const [pick, setPick] = useState<Record<Kind, string>>(
     () =>
@@ -345,3 +346,5 @@ export default function ExportMenu({ scopes, trigger = 'Export', className = 'bt
     </>
   );
 }
+
+export default calm(ExportMenu);

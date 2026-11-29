@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { fail } from '../../../server/personal';
+import { fail } from '../../../server/http';
 import { pushTo, vapid } from '../../../server/push';
 
 const last = new Map<number, number>();

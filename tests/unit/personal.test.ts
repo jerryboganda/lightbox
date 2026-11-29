@@ -29,8 +29,8 @@ import {
   updateCollection,
   updateHighlight,
   updateUserCard,
-  validPath,
 } from '../../src/server/personal';
+import { pagePath } from '../../src/lib/safe-path';
 import { noteVisit, recordAttempt, srsQueue, srsReview } from '../../src/server/progress';
 import { cards, facts, images, mcqs, topics } from '../../src/lib/data';
 
@@ -61,10 +61,10 @@ describe('item references', () => {
   });
 
   it('only stores same-origin paths', () => {
-    expect(validPath('/study/chest/tracheal-diverticulum')).toBeTruthy();
-    expect(validPath('/sources/(FINAL)%20IMM')).toBeTruthy();
+    expect(pagePath('/study/chest/tracheal-diverticulum')).toBeTruthy();
+    expect(pagePath('/sources/(FINAL)%20IMM')).toBeTruthy();
     for (const bad of ['//evil.com/x', 'https://evil.com', '/a?b=1', '/a#b', '/a b', '/a"b', 'study'])
-      expect(validPath(bad)).toBeNull();
+      expect(pagePath(bad)).toBeNull();
   });
 });
 

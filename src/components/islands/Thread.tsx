@@ -15,9 +15,11 @@ import {
 } from 'lucide-react';
 import { toast } from '../../scripts/toast';
 import { reduced } from '../../scripts/motion';
-import { ago, fullDate, initials, send } from '../../scripts/class';
+import { ago, initials, plural } from '../../lib/text';
+import { fullDate, send } from '../../scripts/class';
 import { ReportDialog, type ReportTarget } from './ReportButton';
 import '../../styles/class.css';
+import { calm } from './calm';
 
 export interface ThreadProps {
   itemType: 'fact' | 'topic' | 'mcq' | 'image' | 'dispute';
@@ -43,7 +45,6 @@ type C = {
 };
 type Me = { name: string; admin: boolean };
 const MAX = 2000;
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform);
 
 function Composer({
@@ -142,7 +143,7 @@ function Composer({
   );
 }
 
-export default function Thread({ itemType, itemId, title = 'Discussion', compact = false }: ThreadProps) {
+function Thread({ itemType, itemId, title = 'Discussion', compact = false }: ThreadProps) {
   const [list, setList] = useState<C[] | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [failed, setFailed] = useState(false);
@@ -614,3 +615,5 @@ export default function Thread({ itemType, itemId, title = 'Discussion', compact
     </section>
   );
 }
+
+export default calm(Thread);

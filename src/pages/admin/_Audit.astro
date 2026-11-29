@@ -1,7 +1,8 @@
 ---
 import Icon from '../../components/Icon.astro';
 import { AREA_LABELS, AUDIT_PAGE, auditPage } from '../../server/admin';
-import { ago, dayKey } from '../../server/personal';
+import { ago } from '../../lib/text';
+import { dayKey, clockTime, DAY, TIME_ZONE } from '../../lib/time';
 
 interface Props {
   params: URLSearchParams;
@@ -28,9 +29,8 @@ const AREA_ICON: Record<string, string> = {
   poll: 'ChartBarBig',
   aimcq: 'Sparkles',
 };
-const TZ = 5 * 3_600_000;
 const today = dayKey(Date.now()),
-  yesterday = dayKey(Date.now() - 86_400_000);
+  yesterday = dayKey(Date.now() - DAY);
 const dayLabel = (d: string) =>
   d === today
     ? 'Today'
@@ -43,9 +43,8 @@ const dayLabel = (d: string) =>
           year: 'numeric',
           timeZone: 'UTC',
         });
-const hhmm = (t: number) => new Date(t + TZ).toISOString().slice(11, 16);
 const abs = (t: number) =>
-  new Date(t).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'medium', timeZone: 'Asia/Karachi' }) + ' PKT';
+  new Date(t).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'medium', timeZone: TIME_ZONE }) + ' PKT';
 const groups: { day: string; rows: typeof a.rows }[] = [];
 for (const r of a.rows) {
   const d = dayKey(r.at);
@@ -165,7 +164,7 @@ const from = a.total ? (a.page - 1) * AUDIT_PAGE + 1 : 0,
                   )}
                 </p>
                 <time class="arow-time" datetime={new Date(r.at).toISOString()} title={abs(r.at)}>
-                  <span class="num">{hhmm(r.at)}</span>
+                  <span class="num">{clockTime(r.at)}</span>
                   <span class="text-faint">{ago(r.at)}</span>
                 </time>
               </li>

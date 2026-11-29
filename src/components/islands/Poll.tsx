@@ -7,6 +7,7 @@ import { reduced } from '../../scripts/motion';
 import { send } from '../../scripts/class';
 import { toast } from '../../scripts/toast';
 import '../../styles/class.css';
+import { calm } from './calm';
 
 export interface PollProps {
   mcqQid?: string;
@@ -29,7 +30,7 @@ const voters = (n: number) => `${n} ${n === 1 ? 'vote' : 'votes'}`;
 // Custom polls have word keys; show them as letters.
 const letter = (key: string, i: number) => (key.length <= 2 ? key : String.fromCharCode(65 + i));
 
-export default function Poll({ mcqQid, pollId, compact = false }: PollProps) {
+function Poll({ mcqQid, pollId, compact = false }: PollProps) {
   const [v, setV] = useState<View | null>(null);
   const [state, setState] = useState<'loading' | 'none' | 'ready'>('loading');
   const [busy, setBusy] = useState<string | null>(null);
@@ -224,3 +225,5 @@ export default function Poll({ mcqQid, pollId, compact = false }: PollProps) {
     </section>
   );
 }
+
+export default calm(Poll);

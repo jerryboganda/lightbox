@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { follow, isAidKind, sse, topicAid } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 import { topicBySlug } from '../../../lib/data';
 
 // { topic, kind: 'recap' | 'mnemonic' | 'examined', fresh?: true } -> text/event-stream. Shared and cached per topic; `fresh` (admins only) regenerates.

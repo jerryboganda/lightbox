@@ -1,12 +1,12 @@
 import { db, now } from './db';
-import { DAY, factTopics, mcqTopics, topicFacts } from './analytics';
-import { factById, mcqs, topicBySlug, topics } from '../lib/data';
+import { DAY } from '../lib/time';
+import { factTopics, mcqTopics, topicFacts } from './analytics';
+import { factById, mcqById, topicBySlug, topics } from '../lib/data';
+import { clip } from '../lib/text';
 
 // Content gaps: where the class is stuck or the notes run out. Read-only aggregates for the admin "Content gaps" tab.
 const NOT_COVERED = '%Not covered in Lightbox notes yet%';
-const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
 const topicHasMcq = new Set([...mcqTopics.values()].flat());
-const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export interface Gaps {
   uncovered: { question: string; n: number; last: number }[];
@@ -33,7 +33,7 @@ export function gaps(days = 60): Gaps {
       .replace(/[^a-z0-9 ]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    const e = byQ.get(k) ?? { question: clip(r.q.trim()), n: 0, last: 0 };
+    const e = byQ.get(k) ?? { question: clip(r.q.trim(), 160), n: 0, last: 0 };
     e.n++;
     e.last = Math.max(e.last, r.at);
     byQ.set(k, e);

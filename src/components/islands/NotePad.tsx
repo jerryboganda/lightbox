@@ -1,5 +1,6 @@
 // Private note on any item; place with client:visible. Autosaves ~700 ms after typing stops.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ago } from '../../lib/text';
 import { Check, CloudOff, Lock, Trash2 } from 'lucide-react';
 import { toast } from '../../scripts/toast';
 
@@ -9,16 +10,6 @@ export interface NotePadProps {
   title?: string;
 }
 const MAX = 5000;
-const ago = (t: number) => {
-  const s = (Date.now() - t) / 1000;
-  return s < 60
-    ? 'just now'
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86_400
-        ? `${Math.round(s / 3600)} h ago`
-        : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-};
 
 export default function NotePad({ itemType, itemId, title }: NotePadProps) {
   const [body, setBody] = useState('');

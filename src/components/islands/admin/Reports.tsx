@@ -1,6 +1,6 @@
 // Reports queue: each report with the item in context, and accept / reject / fixed with a note to the reporter.
 import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import {
   ArrowUpRight,
   Check,
@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import type { ReportRow } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { ago, api, bump, fail, first, full, initials } from './kit';
+import { ago, initials } from '../../../lib/text';
+import { api, bump, fail, first, full } from './kit';
+import { calm } from '../calm';
 
 export interface AdminReportsProps {
   reports: ReportRow[];
@@ -80,8 +82,8 @@ export function ItemContext({ ctx }: { ctx: ReportRow['ctx'] }) {
   );
 }
 
-export default function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) {
-  const reduce = useReducedMotion();
+function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) {
+  const reduce = useReducedMotionConfig();
   const [list, setList] = useState(initial);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
@@ -258,3 +260,5 @@ export default function AdminReports({ reports: initial, status, now, me }: Admi
     </ol>
   );
 }
+
+export default calm(AdminReports);

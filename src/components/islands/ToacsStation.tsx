@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as RME } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import { Check, Eye, LoaderCircle, Minus, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
 import { toast } from '../../scripts/toast';
-import { AiState, AiText, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { AiState, AiText, CutOff, Grounding, Thinking, Thumbs, quotaText, useAiStream, useReveal } from './AiText';
+import { calm } from './calm';
 
 export type Station = {
   file: string;
@@ -78,18 +79,21 @@ function Coach({
         <span className="ai-note">Not verified. You decide the grade.</span>
       </header>
       <div className="mt-2.5 text-sm" aria-live="polite" aria-busy={live || revealing}>
-        {s.phase === 'wait' && <Thinking label="Checking your answer against the facts…" />}
+        {s.phase === 'wait' && (
+          <Thinking label="Checking your answer against the facts…" since={s.since} waiting={s.waiting} />
+        )}
         {s.text && (
           <AiText text={shown} cites={s.phase === 'done' ? (s.done?.cites ?? []) : null} caret={live || revealing} />
         )}
         {s.phase === 'error' && (
           <div className={s.text ? 'mt-3' : ''}>
-            <AiState status={s.status} error={s.error} onRetry={ask} />
+            <AiState status={s.status} error={s.error} code={s.code} onRetry={ask} />
           </div>
         )}
       </div>
       {s.phase === 'done' && !revealing && (
         <footer className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+          <CutOff cut={s.done?.cut} onAgain={ask} />
           <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
           <p className="ai-note">{quotaText(s.done?.quota)}</p>
           <span className="ml-auto">
@@ -101,8 +105,8 @@ function Coach({
   );
 }
 
-export default function ToacsStation(p: Props) {
-  const reduce = useReducedMotion();
+function ToacsStation(p: Props) {
+  const reduce = useReducedMotionConfig();
   const [grades, setGrades] = useState(p.grades);
   const [i, setI] = useState(() =>
     Math.max(
@@ -363,11 +367,11 @@ export default function ToacsStation(p: Props) {
                     >
                       <span className="flex items-center gap-2">
                         <span className={`badge s-${f.label}`}>{f.labelText}</span>
-                        <a href={`/facts?id=${f.id}`} className="num text-xs text-muted hover:text-accent">
+                        <a href={`/facts/${f.id}`} className="num text-xs text-muted hover:text-accent">
                           {f.id}
                         </a>
                       </span>
-                      <span className="mt-1 block leading-relaxed">{f.fact}</span>
+                      <span className="longform mt-1 block">{f.fact}</span>
                     </motion.li>
                   ))}
                 </ul>
@@ -414,3 +418,5 @@ export default function ToacsStation(p: Props) {
     </div>
   );
 }
+
+export default calm(ToacsStation);

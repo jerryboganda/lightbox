@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { startChallenge } from '../../server/exams';
-import { fail } from '../../server/personal';
+import { fail } from '../../server/http';
 
 // Starts (or resumes) this week's class challenge. A plain form post lands on the exam; fetch callers get JSON.
 export const POST: APIRoute = async ({ request, locals, redirect }) => {

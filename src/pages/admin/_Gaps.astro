@@ -1,7 +1,7 @@
 ---
 import Icon from '../../components/Icon.astro';
 import { gaps } from '../../server/gaps';
-import { ago } from '../../server/personal';
+import { ago } from '../../lib/text';
 
 const g = gaps();
 const LABEL: Record<string, string> = { unchecked: 'Unchecked', disputed: 'Disputed' };

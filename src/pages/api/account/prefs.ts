@@ -1,8 +1,9 @@
 import type { APIRoute } from 'astro';
-import { fail, readBody } from '../../../server/personal';
-import { getProfile, setPrefs, setRetention } from '../../../server/profile';
+import { fail, readBody } from '../../../server/http';
+import { getProfile, setDisplay, setPrefs, setRetention } from '../../../server/profile';
 
-// POST { retention?: 0.80-0.97, remindAt?: minutes after midnight (Pakistan time) | null } → { retention, remindAt }.
+// POST { retention?: 0.80-0.97, remindAt?: minutes after midnight (Pakistan time) | null,
+//        display?: { theme, fs, view, at } } → { retention, remindAt }.
 export const POST: APIRoute = async ({ request, locals }) => {
   const uid = locals.user!.id;
   const b = await readBody(request);
@@ -10,6 +11,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if ('retention' in b) {
     const r = setRetention(uid, b.retention);
     if (typeof r === 'string') return fail(r);
+  }
+  if ('display' in b) {
+    const bad = setDisplay(uid, b.display);
+    if (bad) return fail(bad);
   }
   if ('remindAt' in b) {
     const m = b.remindAt;

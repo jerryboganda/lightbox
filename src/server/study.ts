@@ -1,5 +1,5 @@
-import { cardByFact, factById, facts, mcqs, topicBySlug, topics, type Fact, type Mcq, type Topic } from '../lib/data';
-import { mcqStem } from '../lib/sources';
+import { cardByFact, factById, facts, mcqs, topicBySlug, topics, type Fact, type Topic } from '../lib/data';
+import { pageKey } from '../lib/page-key';
 
 export const MAX_COMPARE = 4;
 const byTitle = new Map(topics.map((t) => [t.title.toLowerCase(), t]));
@@ -69,13 +69,8 @@ export function compareWith(t: Topic, n = 3) {
     .map((r) => r.x);
 }
 
-/** The MCQ player only shows questions with options; ?q= for any other qid would open the wrong question. */
-export const inPlayer = (m: Mcq) => Object.keys(m.options).length >= 2;
-
-export const mcqsOnPage = (file: string, unit: number) => {
-  const stem = mcqStem(file) + '__u';
-  return mcqs.filter((m) => m.unit === unit && m.file.startsWith(stem));
-};
+export const mcqsOnPage = (file: string, unit: number) =>
+  mcqs.filter((m) => pageKey(m.file, m.unit) === pageKey(file, unit));
 
 /** Everything the fact page shows around one fact. */
 export function factContext(f: Fact) {

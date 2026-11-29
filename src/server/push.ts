@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db, now } from './db';
-import { dayStart } from './analytics';
+import { dayStart, minuteOfDay } from '../lib/time';
 import { mistakeCounts } from './mistakes';
 import { getProfile } from './profile';
 import { errorText, log } from './log';
@@ -14,9 +14,7 @@ const HOSTS = [
   /^[\w-]+\.notify\.windows\.com$/,
   /^web\.push\.apple\.com$/,
 ];
-const TZ_MS = 5 * 3_600_000,
-  DAY = 86_400_000;
-export const PUSH = { perUser: 5, maxFails: 5, every: 15 * 60_000, window: 180 };
+export const PUSH = { perUser: 5, every: 15 * 60_000, window: 180 };
 
 const keys = new Map<string, crypto.KeyObject>();
 export function vapid() {
@@ -102,9 +100,9 @@ export const unsubscribe = (uid: number, endpoint: unknown) =>
 export const pushCount = (uid: number) =>
   (db.prepare('SELECT COUNT(*) n FROM push_subs WHERE user_id = ?').get(uid) as { n: number }).n;
 
+// Timeouts and server errors pass; only the push service saying the subscription is gone (404, 410) removes it.
 const failed = (endpoint: string, why: string, uid: number) => {
   db.prepare('UPDATE push_subs SET fails = fails + 1 WHERE endpoint = ?').run(endpoint);
-  db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND fails >= ?').run(endpoint, PUSH.maxFails);
   log('warn', 'push', { message: `${new URL(endpoint).hostname}: ${why}`.slice(0, 300), userId: uid });
 };
 
@@ -165,13 +163,10 @@ export function summary(uid: number, t = now()) {
   };
 }
 
-/** Minutes after midnight, Pakistan time. */
-export const pktMinute = (t = now()) => Math.floor(((t + TZ_MS) % DAY) / 60_000);
-
 /** Sends today's reminder to members whose reminder time has passed (within a 3-hour window) and who have something to do. */
 export async function remind(t = now()) {
   if (!vapid()) return 0;
-  const minute = pktMinute(t),
+  const minute = minuteOfDay(t),
     t0 = dayStart(t);
   const users = db
     .prepare(

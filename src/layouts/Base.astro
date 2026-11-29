@@ -1,15 +1,19 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
+import { getProfile } from '../server/profile';
 interface Props {
   title: string;
   description?: string;
 }
 const { title, description = 'Lightbox: verified FCPS-II radiology study notes, practice and review.' } = Astro.props;
+// Theme, text size and note view saved with the account, so they follow it to another device.
+const user = Astro.locals.user;
+const account = user ? JSON.stringify(getProfile(user.id).prefs.display ?? {}) : undefined;
 ---
 
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-account={account}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -42,7 +46,7 @@ const { title, description = 'Lightbox: verified FCPS-II radiology study notes, 
           const m = get('lb-motion', 'system');
           if (m === 'system') delete d.dataset.motion;
           else d.dataset.motion = m;
-          d.dataset.density = get('lb-density', 'comfortable');
+          d.dataset.view = get('lb-view', 'quiet');
           d.dataset.rail = get('lb-rail', 'open');
           if (reader) d.dataset.reader = '';
           else delete d.dataset.reader;
@@ -51,8 +55,48 @@ const { title, description = 'Lightbox: verified FCPS-II radiology study notes, 
           const fs = get('lb-fs', '');
           if (fs) d.style.setProperty('--fs', fs + '%');
         };
+        const set = (k, v) => {
+          try {
+            localStorage.setItem(k, v);
+          } catch {}
+        };
+        // A change saved to the account later than this device's last one wins.
+        try {
+          const a = JSON.parse(document.documentElement.dataset.account || '{}');
+          if (a.at > Number(get('lb-display-at', '0'))) {
+            set('lb-theme', a.theme);
+            set('lb-fs', a.fs);
+            set('lb-view', a.view);
+            set('lb-display-at', a.at);
+          }
+        } catch {}
         apply();
         window.lbApplyPrefs = apply;
+        let sending;
+        // Every settings control goes through here: apply on this device, then save to the account if signed in.
+        window.lbSetPref = (k, v) => {
+          set(k, v);
+          apply();
+          if (k !== 'lb-theme' && k !== 'lb-fs' && k !== 'lb-view') return;
+          const at = Date.now();
+          set('lb-display-at', at);
+          if (!document.documentElement.dataset.account) return;
+          clearTimeout(sending);
+          sending = setTimeout(() => {
+            const display = {
+              theme: get('lb-theme', 'system'),
+              fs: Number(get('lb-fs', '100')),
+              view: get('lb-view', 'quiet'),
+              at,
+            };
+            fetch('/api/account/prefs', {
+              method: 'POST',
+              keepalive: true,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ display }),
+            }).catch(() => {});
+          }, 400);
+        };
         document.addEventListener('astro:before-swap', (e) => apply(e.newDocument, e.to.pathname));
         matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => apply());
       })();

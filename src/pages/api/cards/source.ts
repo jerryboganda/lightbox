@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { SYSTEMS, factById, topicBySlug } from '../../../lib/data';
-import { fail } from '../../../server/personal';
+import { fail } from '../../../server/http';
 
 // ?fact=F-… → the verified statement and its source, to prefill a card, a citation or an Ask AI question.
 export const GET: APIRoute = ({ url }) => {

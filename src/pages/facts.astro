@@ -1,6 +1,7 @@
 ---
 import App from '../layouts/App.astro';
 import FactsExplorer from '../components/islands/FactsExplorer';
+import Legend from '../components/Legend.astro';
 import { SYSTEMS, systemOrder, topics, stats } from '../lib/data';
 const systems = Object.fromEntries([...systemOrder, 'other'].map((s) => [s, SYSTEMS[s].label]));
 const topicTitles = Object.fromEntries(topics.map((t) => [t.slug, { title: t.title, system: t.system }]));
@@ -12,6 +13,9 @@ const topicTitles = Object.fromEntries(topics.map((t) => [t.slug, { title: t.tit
     <p class="mt-1 text-muted">
       All {stats.facts} facts with their status, source page and the evidence used to check them.
     </p>
+    <div class="mt-3">
+      <Legend />
+    </div>
   </header>
   <FactsExplorer client:load systems={systems} topicTitles={topicTitles} />
 </App>

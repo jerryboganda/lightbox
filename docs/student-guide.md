@@ -22,7 +22,7 @@ Lightbox asks when your exam is, how much time you have on a normal day and how 
 
 Home also shows:
 
-- **Your streak.** You earn a **streak freeze** (the snowflake) for every 7 days in a row, up to 2. If you miss a day, a freeze covers it and your streak survives. Study the next day to keep it.
+- **Your streak.** A study day is any day with a card review, an answered question (the bank, a quiz, an exam or a TOACS station) or a focus session of a minute or more. Home, Analytics and the leaderboard count it the same way. You earn a **streak freeze** (the snowflake) for every 7 days in a row, up to 2. If you miss a day, a freeze covers it and your streak survives. Study the next day to keep it.
 - **Readiness.** Your exam readiness today and a projection for exam day if you keep your current pace.
 - **This week in class:** the weekly challenge, class polls waiting for your vote and the newest discussion.
 - **Mistakes to retry**, **continue where you left off** and any announcements.
@@ -39,7 +39,7 @@ Every fact, and every line of the topic notes, carries a status:
 | **Disputed** (red) | The sources disagree. Both positions are kept. |
 | **Edition clash** (violet) | An older text and a newer guideline differ. Both are kept. |
 
-Hover over a badge to see what it means. Open any fact (`/facts/<id>`) to see its source page, its evidence and the original page text.
+Tap **Status key** (on a topic note or the fact explorer) to see what the colours mean. Open any fact (`/facts/<id>`) to see its source page, its evidence and the original page text.
 
 ## Find anything: Ctrl K
 
@@ -73,6 +73,10 @@ Shortcuts switch off while you're typing in a box, so they never get in the way 
 - **Atlas** (`/atlas`): 69 images with their exact source captions. Tap an image to zoom.
 - **Focus mode** (the expand icon in the top bar) hides the navigation so you can read.
 
+### Reading a note
+
+Notes open in the **Quiet** view: a coloured dot on every line, a badge only for **Unchecked**, **Disputed** or **Edition clash**, and the fact IDs when you tap the line. Switch to **Detailed** at the top of a note (or in **Account**) to show every badge and ID. Your theme, text size and view follow your account to your other devices.
+
 ### Tools in a topic note
 
 The buttons at the top of every topic note help you learn it, not just read it:
@@ -91,8 +95,8 @@ When a topic keeps tripping you up, **Fix it** (on Analytics, in the note itself
 
 1. Re-read the key points.
 2. Drill 10 of the topic's flashcards.
-3. Answer three questions.
-4. **Is it fixed?** Get 2 of the 3 right and your older slips on this topic stop counting against you.
+3. Answer up to three past-paper questions.
+4. **Is it fixed?** Get at least two in three right (for example 2 of 3) and your older slips on this topic stop counting against you.
 
 ### Study offline
 
@@ -119,7 +123,7 @@ Open **Practice › Flashcards** (`/practice/cards`). The 420 cards come from ve
 
 You get **20 new cards a day**, plus whatever is due. Once you set your exam date, Lightbox paces new cards instead, so that the whole deck is learned about two weeks before the exam and the last stretch is reviews only. The Flashcards page tells you whether you're on track.
 
-Cards you fail come back within the same session. Reviews save even when you're offline and sync when you reconnect. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
+Cards you fail come back within the same session. Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
 
 Two more settings help:
 
@@ -129,10 +133,10 @@ Two more settings help:
 ## MCQs, quizzes and timed exams
 
 - **MCQ bank** (`/practice/mcq`): past-paper questions, answered blind. Before you check, say how sure you are: **Sure**, **Unsure** or **Guess**. After you answer, you see the key, the verdict and the evidence. Disputed keys are flagged, and questions with no key in the source are marked as unscored. Analytics compares your confidence with your accuracy, so you learn where you're overconfident.
-- **Why B, not C?** After a wrong answer, ask the AI why the key beats the option you picked. It answers from the facts on that question's page and cites them.
+- **Why B, not C?** After a wrong answer, ask the AI why the key beats the option you picked. It sees the review verdict and evidence, answers from the facts on that question's page and about your option, and cites them. When the key is disputed it doesn't defend it: it sets out the printed key, what the evidence supports and what to write in the exam.
 - **Mistake bank:** every wrong answer, and every right answer you only guessed, joins your mistakes. They come back after 1, 3, 7 and 21 days until you get them right. Retry them from Home or with the **Mistakes due** set in the MCQ bank.
-- **Build a quiz** (`/practice/builder`): pick a ready-made set, such as a **Full paper** or **Quick 10**, or filter by paper, system, key status and your own history (for example, only the ones you got wrong). In **Practice** mode you check each answer as you go.
-- **Timed exam** (`/practice/builder?mode=exam`): set a time per question or for the whole paper. Answers save as you go. You can flag questions and jump around with the question grid, and the key only appears after you submit. The results page reviews every question, and you can retake the same paper.
+- **Build a quiz** (`/practice/builder`): pick a ready-made set, such as a **Full paper** or **Quick 10**, or filter by paper, system, key status and your own history (for example, only the ones you got wrong). In **Practice** mode you check each answer as you go, and the session finishes itself once every question is checked. A paper with no answer key is offered for practice only.
+- **Timed exam** (`/practice/builder?mode=exam`): set a time per question or for the whole paper. Exams start from keyed questions so they can be scored. Answers save as you go; if the connection drops they wait on your device and send when it returns. You can flag questions and jump around with the question grid, and the key only appears after you submit. The results page reviews every question, and you can retake the same paper.
 
 ## TOACS stations
 
@@ -201,7 +205,8 @@ The timer pill sits in the bottom corner of every page.
 - **Next steps:** under the latest tutor answer, tap a follow-up question, **Quiz me** on the facts it cited, or **Learn these cards** to add their verified flashcards to your reviews.
 - **Thumbs up or down:** tell the admins which answers helped. They review the votes.
 - **Not verified:** AI text is always labelled as AI. Treat it as a study partner's explanation, not as verified content.
-- **Daily limit:** each person has a daily limit, and repeated questions are answered from a cache.
+- **Waiting:** the first words can take a minute. The panel counts the seconds and says if you're queued behind other requests, or waiting for a classmate who just asked the same thing. If the tutor never answered a question, tap **Answer this**. An answer that was cut short says so, and **Ask again** gets a fresh one.
+- **Daily limit:** each person has a daily limit, and repeated questions are answered from a cache. A request you close before the first word doesn't count.
 - **Practice MCQs:** generated MCQs only reach **Practice › AI MCQs** (`/practice/ai`) after an admin has reviewed them.
 
 ## Class

@@ -13,7 +13,7 @@ Classmates sign in with usernames that the admin issues. There is no self sign-u
 | Area | Routes | What it does |
 |---|---|---|
 | Home | `/` | **Smart today**: pick a time budget and get an ordered plan (due cards, mistakes, new cards, a quiz, a weak topic) where each step opens a ready session. Also daily goals, the streak with freezes, projected exam readiness, "continue where you left off", class nudges and announcements. First sign-in asks three onboarding questions (exam date, daily time, confidence) that seed the goals and the plan. |
-| Study | `/study`, `/study/<system>`, `/study/<system>/<topic>` | 183 topic notes in 13 systems. Every line shows its status and fact IDs, and the contents list follows your scroll. The reader adds mastery dots, **Learn this topic**, a blur-to-recall **Self-test**, **Read aloud**, a **Quick check**, AI study aids, and resumes where you stopped. |
+| Study | `/study`, `/study/<system>`, `/study/<system>/<topic>` | 183 topic notes in 13 systems. Each line has a status dot, a badge where care is needed and its fact IDs on tap (or switch to the detailed view), and the contents list follows your scroll. The reader adds mastery dots, **Learn this topic**, a blur-to-recall **Self-test**, **Read aloud**, a **Quick check**, AI study aids, and resumes where you stopped. |
 | | `/study/<system>/print`, `/study/compare` | Printable notes for a system. Two to four topics side by side. A system page can also be **saved offline** as a pack. |
 | | `/fix/<topic>` | Fix-it flow for a weak topic: key points, a drill, a three-question check and a recovery score. |
 | Facts | `/facts`, `/facts/<id>` | Fact explorer with filters saved in the URL, and a page per fact with its evidence and neighbouring facts. |
@@ -31,7 +31,7 @@ Classmates sign in with usernames that the admin issues. There is no self sign-u
 | Class | `/class`, `/notifications` | Comment threads, upvotes, error reports, class polls on disputed MCQs, the leaderboard and in-app notifications. The **weekly challenge** (the same 15 keyed questions for everyone, one minute each, with a ranked board) and anonymous **class insights** ("where the class slips", shown only once 3 or more people contributed). |
 | Tutor | `/tutor` | AI tutor chat grounded in Lightbox facts. Answers cite fact IDs, carry a grounding badge, are labelled as AI and are capped per day. One-tap next steps follow each answer. |
 | Export | Library, collection, system and account pages | Anki `.apkg` decks, CSV and "download my data". See [Exports](#exports). |
-| Account | `/account` | Password, display name, theme, motion, density, text size, desired retention, a daily Web Push reminder, offline packs and "download my data". |
+| Account | `/account` | Password, display name, theme, text size and note view (saved with the account), motion, desired retention, a daily Web Push reminder, offline packs and "download my data". |
 | Admin | `/admin` | Accounts with an onboarding kit (login slips and WhatsApp messages), announcements and the audit log, plus moderation, polls, the AI queue with bulk generation and batch review, AI quality, content gaps and health (see [the admin guide](docs/admin-guide.md)). |
 
 These are available on every page:
@@ -134,19 +134,22 @@ The builder (`src/server/anki.ts`) writes a legacy schema-11 `collection.anki2` 
 `public/sw.js` handles requests as follows:
 
 - **Hashed assets and icons:** cache-first.
-- **Pages:** network-first, falling back to the cached copy or `/offline`.
+- **Pages:** network-first. A slow network falls back to the cached copy only when there is one; with no connection, to the copy or `/offline`.
 - **`/api/data/*` and `/api/search-index`:** stale-while-revalidate.
 - **Every other API**, including exports, AI, notifications and comments: never cached or intercepted.
 - **Offline packs:** **Save offline** on a system page (`src/scripts/offline.ts`) stores its topic pages, print view and every asset they need in the `lb-packs` cache. The service worker answers offline page loads from any cache, packs included. Packs survive version bumps and are listed, with their size, under **Account › Offline packs**.
+- **Flashcards:** each online load saves the deck, the queue and the page on the device, so a session starts with no connection. Reviews queue per member and sync later.
 - **Push:** reminders arrive empty and the worker asks `/api/push/summary` what to say, so no study data passes through the push service.
 
-To force clients to refresh their caches, bump `V` in `sw.js` (currently `lb-v3`). Signing out clears every cache, packs included. The app manifest has shortcuts to flashcards, a timed exam, the tutor and the library.
+To force clients to refresh their caches, bump `V` in `sw.js`. Signing out clears every cache, packs included. The app manifest has shortcuts to flashcards, a timed exam, the tutor and the library.
 
 ## Test
 
 ```bash
+npm run lint                  # ESLint
+npm run format:check          # Prettier (npm run format fixes it)
+npm run check                 # astro check
 npm test                      # Vitest: data counts, auth, scheduling, personal layer, exams, analytics, exports, planner, streaks, challenge, search
-npx astro check
 npm run build
 npm run e2e                   # Playwright: desktop and mobile, light and dark, axe accessibility scans
 ```
@@ -155,11 +158,15 @@ Parallel checkouts each use their own e2e port: `E2E_PORT=4414 npx playwright te
 
 ## Deploy
 
+Every pull request runs `.github/workflows/ci.yml`: lint, format check, type check, unit tests, a build and the browser tests, with the AI features against a mock gateway.
+
 Every push to `main` triggers `.github/workflows/deploy.yml`:
 
-1. Runs the tests and type check.
+1. Runs the same checks.
 2. Builds a Docker image to `ghcr.io/jerryboganda/lightbox`.
-3. Deploys it to the VPS with a health check, rolling back automatically if the check fails.
+3. Backs up the database, then deploys to the VPS with a health check, rolling back automatically if the check fails.
+
+Contributors: see [docs/architecture.md](docs/architecture.md) and [docs/add-a-feature.md](docs/add-a-feature.md).
 
 One-time setup on the server owner's side:
 

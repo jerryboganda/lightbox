@@ -39,7 +39,12 @@ test('bookmark a fact from its fact card, then find and remove it in the library
   const id = (await chip.textContent())!.trim();
   await mark(page, 'fact', id, 'bookmark', false);
   await page.reload();
-  await page.locator('#main .factchip').first().click();
+  const line = page
+    .locator('#main .point')
+    .filter({ has: page.locator('.factchip') })
+    .first();
+  await line.locator('[data-line-toggle]').click(); // quiet view: fact IDs show on tap
+  await line.locator('.factchip').first().click();
   const toggle = page.locator(`[popover]:popover-open [data-mark="bookmark"][data-id="${id}"]`);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();

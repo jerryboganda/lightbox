@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { fail } from '../../../server/personal';
-import { ankiPackage, download, exportCards, fileStem, resolveScope } from '../../../server/exports';
+import { fail, download } from '../../../server/http';
+import { ankiPackage, exportCards, fileStem, resolveScope } from '../../../server/exports';
 
 // ?scope=all | system:<key> | bookmarks | weak | mine | collection:<id>
 export const GET: APIRoute = ({ url, locals }) => {

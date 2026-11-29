@@ -389,10 +389,18 @@ function open() {
       db.pragma(`user_version = ${i + 1}`);
     })();
   }
+  if (!process.env.VITEST) closeOnExit(db);
   return db;
 }
 
 // One connection per process (dev HMR re-imports modules).
+/** Docker stops the server with SIGTERM, which Node ignores as the container's first process: close the database
+ *  so its write-ahead log is folded into the main file. */
+export function closeOnExit(db: { close(): void }, proc: Pick<NodeJS.Process, 'once' | 'exit'> = process) {
+  proc.once('exit', () => db.close());
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) proc.once(signal, () => proc.exit(0));
+}
+
 const g = globalThis as unknown as { __lbdb?: Database.Database };
 export const db = (g.__lbdb ??= open());
 export const now = () => Date.now();

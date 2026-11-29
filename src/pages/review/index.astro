@@ -6,6 +6,9 @@ import Poll from '../../components/islands/Poll';
 import Thread from '../../components/islands/Thread';
 import AiDisputeSummary from '../../components/islands/AiDisputeSummary';
 import { facts, mcqs, unreadable, isEditionClash } from '../../lib/data';
+import { host, urls } from '../../lib/text';
+import { mcqHref } from '../../lib/sources';
+import { isPlayable } from '../../lib/quiz';
 
 const disputedMcqs = mcqs.filter((m) => m.verdict === 'DISPUTED');
 const open = facts.filter((f) => f.status === 'disputed');
@@ -16,14 +19,6 @@ const notBlind = mcqs.filter((m) => m.notBlind);
 const nbByPaper = Object.entries(
   notBlind.reduce((a, m) => ((a[m.paper] ??= []).push(m), a), {} as Record<string, typeof notBlind>),
 );
-const urls = (s: string) => s.match(/https?:\/\/[^\s;,)]+/g) || [];
-const host = (u: string) => {
-  try {
-    return new URL(u).hostname.replace(/^www\./, '');
-  } catch {
-    return u;
-  }
-};
 const NAV = [
   ['mcqs', 'Disputed MCQs', disputedMcqs.length, 's-disputed'],
   ['open', 'Open disputes', open.length, 's-disputed'],
@@ -101,7 +96,7 @@ const NAV = [
                   {host(u)}
                 </a>
               ))}
-            <a href={`/practice/mcq?q=${m.qid}`} class="btn btn-sm ml-auto">
+            <a href={mcqHref(m)} class="btn btn-sm ml-auto">
               Try it
               <Icon name="ArrowRight" size={14} />
             </a>
@@ -124,8 +119,8 @@ const NAV = [
               {f.file} p{f.unit}
             </span>
           </div>
-          <p class="mt-2 leading-relaxed">{f.fact}</p>
-          <p class="mt-2 text-sm text-muted">{f.note}</p>
+          <p class="longform mt-2">{f.fact}</p>
+          <p class="longform mt-2 text-muted">{f.note}</p>
           <div class="mt-3 space-y-3">
             <AiDisputeSummary client:visible itemType="fact" itemId={f.id} />
             <Thread client:visible itemType="dispute" itemId={f.id} compact />
@@ -146,8 +141,8 @@ const NAV = [
             <Status label={f.label} />
             {isEditionClash(f) && <Status label="edition" />}
           </div>
-          <p class="mt-2 leading-relaxed">{f.fact}</p>
-          <p class="mt-3 rounded-lg bg-signal/10 px-3 py-2 text-sm text-signal">
+          <p class="longform mt-2">{f.fact}</p>
+          <p class="longform mt-3 rounded-lg bg-signal/10 px-3 py-2 text-signal">
             <span class="font-medium">Paper says:</span> {f.paperDiffers}
           </p>
           <div class="mt-auto flex flex-wrap gap-2 pt-3">
@@ -177,7 +172,7 @@ const NAV = [
             <Status label={f.label} />
           </div>
           <p class="mt-2 font-medium text-edition">{f.edition}</p>
-          <p class="mt-1 text-sm text-muted">{f.fact}</p>
+          <p class="longform mt-1 text-muted">{f.fact}</p>
         </li>
       ))}
     </ul>
@@ -195,7 +190,7 @@ const NAV = [
             <summary class="flex cursor-pointer list-none items-start gap-3">
               <span class="mt-[0.55rem] h-1.5 w-1.5 shrink-0 rounded-full bg-signal"></span>
               <span class="min-w-0 flex-1">
-                <span class="block leading-relaxed">{f.fact}</span>
+                <span class="longform block">{f.fact}</span>
                 <span class="mt-0.5 block text-xs text-faint">
                   <span class="num">{f.id}</span> · {f.file} p{f.unit}
                 </span>
@@ -229,7 +224,11 @@ const NAV = [
           <ul class="mt-3 max-h-80 space-y-2 overflow-y-auto pr-2 text-sm">
             {list.map((m) => (
               <li class="flex gap-2">
-                <a href={`/practice/mcq?q=${m.qid}`} class="num shrink-0 text-faint hover:text-accent">
+                <a
+                  href={mcqHref(m)}
+                  class="num shrink-0 text-faint hover:text-accent"
+                  title={isPlayable(m) ? 'Open this question' : 'No options in the paper: opens its page'}
+                >
                   {m.qid.split('-')[1]}
                 </a>
                 <span class="text-muted">

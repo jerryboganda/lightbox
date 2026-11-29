@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { deleteUserCard, fail, intId, readBody, updateUserCard } from '../../../server/personal';
+import { deleteUserCard, updateUserCard } from '../../../server/personal';
+import { fail, intId, readBody } from '../../../server/http';
 
 // Accepts 'U12' or '12'.
 const num = (id?: string) => intId(id?.replace(/^U/, ''));

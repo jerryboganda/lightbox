@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { createFactsQuiz } from '../../../server/exams';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { factIds: string[] } -> a 5-question quiz on the topics those facts belong to (the tutor's "Quiz me").
 export const POST: APIRoute = async ({ request, locals }) => {

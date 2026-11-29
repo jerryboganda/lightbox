@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { fail } from '../../../server/personal';
-import { download, exportCards, fileStem, resolveScope, toCsv } from '../../../server/exports';
+import { fail, download } from '../../../server/http';
+import { exportCards, fileStem, resolveScope, toCsv } from '../../../server/exports';
 
 // Same scopes as /api/export/anki. Columns: Front, Back, Source, Status, Fact.
 export const GET: APIRoute = ({ url, locals }) => {

@@ -215,7 +215,7 @@ test.describe('with a mock gateway', () => {
     await box.press('Enter');
     const answer = page.locator('.tc-msg.is-ai').last();
     await expect(answer.getByText('Open the cited facts before you rely on this.')).toBeVisible();
-    await expect(answer.getByText(/Grounded on \d cited facts?/)).toBeVisible();
+    await expect(answer.getByText(/Grounded on \d facts?/)).toBeVisible();
     const cite = answer.locator('a.ai-cite').first();
     await expect(cite).toHaveAttribute('href', /\/facts\/F-/);
     await cite.focus();

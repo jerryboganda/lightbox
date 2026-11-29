@@ -80,15 +80,8 @@ export async function hasPack(system: string) {
   return !!(await (await caches.open(PACKS)).match(MANIFEST + system));
 }
 
-/** Saves the pack, reporting progress as (done, total). Throws if the system page itself cannot be fetched. */
-export async function savePack(
-  system: string,
-  label: string,
-  topicPaths: string[],
-  onProgress?: (done: number, total: number) => void,
-) {
-  const cache = await caches.open(PACKS);
-  const pages = [`/study/${system}`, ...topicPaths, `/study/${system}/print`];
+/** Saves pages with every script, style, font and image they need. Throws if the first page cannot be fetched. */
+async function store(cache: Cache, pages: string[], onProgress?: (done: number, total: number) => void) {
   const seen = new Set<string>(),
     queue: string[] = [];
   const want = (p: string) => {
@@ -127,7 +120,25 @@ export async function savePack(
     }
     onProgress?.(++done, total());
   }
-  const pack: Pack = { system, label, pages, assets: [...seen], bytes, at: Date.now() };
+  return { assets: [...seen], bytes };
+}
+
+/** Keeps one page ready to open with no connection (the flashcards, after each load). */
+export async function keepPage(path: string) {
+  if (supported()) await store(await caches.open(PACKS), [path]);
+}
+
+/** Saves the pack, reporting progress as (done, total). Throws if the system page itself cannot be fetched. */
+export async function savePack(
+  system: string,
+  label: string,
+  topicPaths: string[],
+  onProgress?: (done: number, total: number) => void,
+) {
+  const cache = await caches.open(PACKS);
+  const pages = [`/study/${system}`, ...topicPaths, `/study/${system}/print`];
+  const { assets, bytes } = await store(cache, pages, onProgress);
+  const pack: Pack = { system, label, pages, assets, bytes, at: Date.now() };
   await cache.put(
     MANIFEST + system,
     new Response(JSON.stringify(pack), { headers: { 'content-type': 'application/json' } }),

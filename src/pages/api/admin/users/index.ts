@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { addUser, denied, isAdmin, reply } from '../../../../server/admin';
-import { readBody } from '../../../../server/personal';
+import { addUser, denied, isAdmin } from '../../../../server/admin';
+import { reply, readBody } from '../../../../server/http';
 
 // { username, displayName?, role? } -> { user, password }. The temporary password travels only in this response body.
 export const POST: APIRoute = async ({ request, locals }) => {

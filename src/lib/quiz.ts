@@ -1,4 +1,5 @@
 // Shared by the quiz builder island and src/server/exams.ts: pure, no data imports.
+import { TIME_ZONE } from './time';
 export type PoolItem = {
   qid: string;
   paper: string;
@@ -43,14 +44,10 @@ export const VERDICT: Record<string, [string, string]> = {
 // Badge only when it says something the key line does not: unkeyed items have no "checked key".
 export const verdictBadge = (verdict: string, key: string) =>
   (verdict === 'KEY CORRECT' && !key) || verdict === 'NO KEY' ? null : (VERDICT[verdict] ?? null);
-export const urls = (s: string) => s.match(/https?:\/\/[^\s;,)]+/g) || [];
-export const host = (u: string) => {
-  try {
-    return new URL(u).hostname.replace(/^www\./, '');
-  } catch {
-    return u;
-  }
-};
+/** The printed key and the evidence part ways, so no option is simply "right". */
+export const isContested = (verdict: string) => verdict === 'DISPUTED' || verdict === 'KEY WRONG';
+/** The question player only shows questions with options. */
+export const isPlayable = (m: { options: Record<string, string> }) => Object.keys(m.options).length >= 2;
 
 const STATUS_TEST: Record<Status, (p: PoolItem) => boolean> = {
   keyed: (p) => p.keyed,
@@ -58,6 +55,24 @@ const STATUS_TEST: Record<Status, (p: PoolItem) => boolean> = {
   nokey: (p) => !p.keyed,
   notblind: (p) => p.notBlind,
 };
+
+/** The one-click "Full paper" set. A paper with no answer key cannot be scored, so it is practice only. */
+export function paperPreset(pool: PoolItem[], paper: string, label: string) {
+  const items = pool.filter((p) => p.paper === paper),
+    n = items.length,
+    timed = items.some((p) => p.keyed);
+  const filters: Partial<Filters> = { papers: [paper] };
+  return {
+    n,
+    timed,
+    meta: timed ? `${n} questions · ${n} min` : `${n} questions · no answer key, practice only`,
+    body: timed
+      ? { mode: 'exam' as const, filters, count: n, perQuestion: 60, title: `Full paper · ${label}` }
+      : { mode: 'quiz' as const, filters, count: n, title: `Full paper, practice · ${label}` },
+  };
+}
+/** Right answers a Fix-it check of `n` keyed questions needs: two in three, rounded up. */
+export const fixPass = (n: number) => Math.ceil((2 * n) / 3);
 
 // Empty lists mean "any". Status chips are a union; history narrows.
 export function matcher(f: Filters, mine: Mine) {
@@ -84,7 +99,7 @@ export const clock = (s: number) => {
 };
 
 const DATE = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Karachi',
+  timeZone: TIME_ZONE,
   day: 'numeric',
   month: 'short',
   hour: '2-digit',

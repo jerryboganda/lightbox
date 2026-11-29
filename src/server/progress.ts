@@ -1,18 +1,18 @@
 import { createEmptyCard, fsrs, Rating, State, type Card as FCard, type FSRS, type Grade } from 'ts-fsrs';
 import { db, now } from './db';
-import { cardByFact, cards, facts, mcqs } from '../lib/data';
-import { daysUntil, factTopics, getGoals, topicFacts } from './analytics';
+import { cardByFact, cards, facts, mcqById } from '../lib/data';
+import { daysUntil, DAY, dayKey, dayStart } from '../lib/time';
+import { factTopics, getGoals, topicFacts } from './analytics';
 import { trackMistake } from './mistakes';
 import { DEFAULT_NEW, pacing } from './pacing';
 import { retentionFor } from './profile';
-import { liveStreak } from './streaks';
+import { activeDays, liveStreak, STUDY_WINDOW } from './streaks';
 
 export const NEW_PER_DAY = DEFAULT_NEW; // without an exam date; pacing.ts sets it from the exam date otherwise
 /** A card forgotten this many times is a leech: it gets marked weak and flagged in the session. */
 export const LEECH = 4;
 export type Confidence = 'sure' | 'unsure' | 'guess';
 export const CONFIDENCE: readonly Confidence[] = ['sure', 'unsure', 'guess'];
-const TZ_MS = 5 * 3_600_000; // Pakistan time for "today" and streaks
 // One scheduler per desired retention (the user's setting, raised near the exam).
 const schedulers = new Map<number, FSRS>();
 const schedulerFor = (r: number) => {
@@ -21,8 +21,6 @@ const schedulerFor = (r: number) => {
   if (!s) schedulers.set(k, (s = fsrs({ request_retention: k, enable_fuzz: true })));
   return s;
 };
-const dayStart = (t = now()) => Math.floor((t + TZ_MS) / 86_400_000) * 86_400_000 - TZ_MS;
-const dayKey = (t: number) => new Date(t + TZ_MS).toISOString().slice(0, 10);
 
 const revive = (s: string): FCard => {
   const c = JSON.parse(s);
@@ -139,7 +137,7 @@ export function srsReview(userId: number, factId: string, rating: Grade, reviewe
     if (clientId && db.prepare('SELECT 1 FROM srs_log WHERE client_id = ?').get(clientId)) return true; // already synced
     const row = db.prepare('SELECT card FROM srs_cards WHERE user_id = ? AND fact_id = ?').get(userId, factId) as
       { card: string } | undefined;
-    const at = new Date(Math.min(Math.max(reviewedAt, now() - 7 * 86_400_000), now())); // offline syncs may be days late; older stamps would only fake streaks
+    const at = new Date(Math.min(Math.max(reviewedAt, now() - 7 * DAY), now())); // offline syncs may be days late; older stamps would only fake streaks
     const prev = row ? revive(row.card) : createEmptyCard(at);
     const { card } = schedulerFor(retentionFor(userId)).next(prev, at, rating);
     db.prepare(
@@ -171,10 +169,10 @@ export function recordAttempt(
   source: 'bank' | 'quiz' | 'exam' = 'bank',
   confidence: Confidence | null = null,
 ) {
-  const m = mcqs.find((x) => x.qid === qid);
+  const m = mcqById.get(qid);
   if (!m || !Object.hasOwn(m.options, choice)) return null;
   const correct = m.key ? (m.key === choice ? 1 : 0) : null;
-  const t = ms === null || !Number.isFinite(ms) ? null : Math.max(0, Math.min(86_400_000, Math.round(ms)));
+  const t = ms === null || !Number.isFinite(ms) ? null : Math.max(0, Math.min(DAY, Math.round(ms)));
   const conf = confidence && CONFIDENCE.includes(confidence) ? confidence : null;
   db.prepare(
     'INSERT INTO mcq_attempts (user_id, qid, choice, correct, created_at, ms, source, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -279,28 +277,16 @@ export function dashboard(userId: number) {
                           WHERE user_id = ? AND id = (SELECT MAX(id) FROM mcq_attempts b WHERE b.user_id = a.user_id AND b.qid = a.qid)`,
     )
     .get(userId) as any;
-  const days = new Set([
-    ...(
-      db
-        .prepare('SELECT reviewed_at t FROM srs_log WHERE user_id = ? AND reviewed_at > ?')
-        .all(userId, now() - 400 * 86_400_000) as any[]
-    ).map((r) => dayKey(r.t)),
-    ...(
-      db
-        .prepare('SELECT created_at t FROM mcq_attempts WHERE user_id = ? AND created_at > ?')
-        .all(userId, now() - 400 * 86_400_000) as any[]
-    ).map((r) => dayKey(r.t)),
-  ]);
-  const s = liveStreak(userId, days);
+  const s = liveStreak(userId, activeDays(now() - STUDY_WINDOW, userId).get(userId) ?? new Set());
   const streak = s.streak;
   const week = Array.from({ length: 14 }, (_, i) => {
-    const s = t0 - (13 - i) * 86_400_000;
+    const s = t0 - (13 - i) * DAY;
     const n = (
       db
         .prepare(
           'SELECT (SELECT COUNT(*) FROM srs_log WHERE user_id = ? AND reviewed_at >= ? AND reviewed_at < ?) + (SELECT COUNT(*) FROM mcq_attempts WHERE user_id = ? AND created_at >= ? AND created_at < ?) n',
         )
-        .get(userId, s, s + 86_400_000, userId, s, s + 86_400_000) as any
+        .get(userId, s, s + DAY, userId, s, s + DAY) as any
     ).n;
     return { day: dayKey(s), n };
   });
@@ -326,7 +312,7 @@ export function dashboard(userId: number) {
     reviewsToday,
     streak,
     freezes: s.freezes,
-    frozenRecently: s.used.length > 0 && s.used[0] >= dayKey(now() - 7 * 86_400_000),
+    frozenRecently: s.used.length > 0 && s.used[0] >= dayKey(now() - 7 * DAY),
     streakHeld: s.held,
     week,
     mastery,

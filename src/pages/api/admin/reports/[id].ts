@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { denied, isAdmin, reply, resolveReport } from '../../../../server/admin';
-import { intId, readBody } from '../../../../server/personal';
+import { denied, isAdmin, resolveReport } from '../../../../server/admin';
+import { reply, intId, readBody } from '../../../../server/http';
 
 // { status: 'accepted' | 'rejected' | 'fixed', resolution? }. The reporter is notified.
 export const POST: APIRoute = async ({ request, locals, params }) => {

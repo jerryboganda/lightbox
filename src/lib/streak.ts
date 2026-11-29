@@ -1,6 +1,7 @@
 // Streaks with freezes. A single missed day between two study days is bridged by a freeze: the streak survives
 // but the frozen day adds nothing. Everyone starts with one freeze and earns another at every 7 days (two at most).
-export const DAY = 86_400_000;
+import { DAY } from './time';
+
 export const FREEZE_MAX = 2;
 export const FREEZE_EVERY = 7;
 

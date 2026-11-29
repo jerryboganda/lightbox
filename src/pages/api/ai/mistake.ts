@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { explainMistake, follow, sse } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { qid, choice, fresh?: true } -> text/event-stream. One explanation per (question, wrong option) is shared by the class.
 export const POST: APIRoute = async ({ request, locals }) => {

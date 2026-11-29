@@ -7,7 +7,9 @@ import MarkToggle from '../../../components/MarkToggle.astro';
 import Row from '../_Row.astro';
 import Empty from '../_Empty.astro';
 import ExportMenu from '../../../components/islands/ExportMenu';
-import { ago, getCollection, intId, itemInfo, type ItemInfo } from '../../../server/personal';
+import { ago } from '../../../lib/text';
+import { getCollection, itemInfo, type ItemInfo } from '../../../server/personal';
+import { intId } from '../../../server/http';
 import { scopeInfo } from '../../../server/exports';
 
 const uid = Astro.locals.user!.id;

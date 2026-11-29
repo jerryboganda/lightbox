@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { dismissMistake, mistakeCounts, openMistakes } from '../../server/mistakes';
-import { fail } from '../../server/personal';
+import { fail } from '../../server/http';
 
 // The mistake bank: open mistakes (due first) and counts.
 export const GET: APIRoute = ({ locals }) => {

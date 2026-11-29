@@ -1,0 +1,47 @@
+name: checks
+# Every pull request runs this; the deploy workflow runs it again before building the image.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  # Only a pull request's older run is worth cancelling; a deploy's checks always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, check-latest: true, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run check
+      - run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, check-latest: true, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run e2e
+      # Without a key every AI surface must degrade; with the spec's mock gateway the AI features must work.
+      - name: AI features against the mock gateway
+        run: npx playwright test tests/e2e/ai.spec.ts
+        env:
+          OPENCODE_API_KEY: e2e-mock
+          AI_BASE_URL: http://localhost:4499/v1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-results, path: test-results/ }

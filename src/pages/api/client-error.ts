@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { clientError } from '../../server/log';
-import { readBody } from '../../server/personal';
+import { readBody } from '../../server/http';
 
 // { message, stack?, url? } from the browser's error handlers; rate limited per user.
 export const POST: APIRoute = async ({ request, locals }) => {

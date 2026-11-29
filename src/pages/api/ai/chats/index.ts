@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { createChat, listChats } from '../../../../server/ai';
-import { fail, readBody } from '../../../../server/personal';
+import { fail, readBody } from '../../../../server/http';
 
 export const GET: APIRoute = ({ locals }) =>
   Response.json(listChats(locals.user!.id), { headers: { 'cache-control': 'no-store' } });

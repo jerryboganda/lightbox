@@ -1,7 +1,7 @@
 // Lightbox service worker: hashed assets cache-first, pages network-first with an offline fallback.
 // Only /api/data/* and /api/search-index are cached; every other API (exports, AI, notifications, comments, writes) goes straight to the network.
 // Offline packs (src/scripts/offline.ts) live in PACKS, which survives version bumps; signing out still clears everything.
-const V = 'lb-v3';
+const V = 'lb-v4';
 const STATIC = `${V}-static`,
   PAGES = `${V}-pages`,
   DATA = `${V}-data`,
@@ -96,8 +96,17 @@ self.addEventListener('fetch', (e) => {
       }),
     );
   } else if (req.mode === 'navigate' && !p.startsWith('/api/')) {
-    e.respondWith(
-      fromNetwork(req, PAGES, 4000).catch(async () => (await caches.match(req)) || (await caches.match('/offline'))),
-    );
+    e.respondWith(page(req, p));
   }
 });
+
+// A slow network gives way to a saved copy only when there is one; otherwise we wait for it.
+const page = async (req, p) => {
+  // The flashcard page is the same for every query (?topic=, ?limit=), so any saved copy of it will do.
+  const saved = (await caches.match(req)) || (p === '/practice/cards' ? await caches.match(p) : undefined);
+  try {
+    return await fromNetwork(req, PAGES, saved ? 4000 : 0);
+  } catch {
+    return saved || caches.match('/offline');
+  }
+};

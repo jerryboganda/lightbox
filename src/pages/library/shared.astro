@@ -2,7 +2,8 @@
 import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
 import Empty from './_Empty.astro';
-import { ago, getCollection, itemInfo, sharedCollections } from '../../server/personal';
+import { ago, initials } from '../../lib/text';
+import { getCollection, itemInfo, sharedCollections } from '../../server/personal';
 
 const uid = Astro.locals.user!.id;
 const list = sharedCollections().map((c) => ({
@@ -12,13 +13,6 @@ const list = sharedCollections().map((c) => ({
     .map((it) => itemInfo(uid, it.type, it.id)?.title)
     .filter((t): t is string => !!t),
 }));
-const initials = (n: string) =>
-  n
-    .split(/\s+/)
-    .map((s) => s[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
 const people = new Set(list.map((c) => c.ownerId)).size;
 ---
 

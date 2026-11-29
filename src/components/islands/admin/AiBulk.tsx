@@ -1,11 +1,13 @@
 // Bulk AI questions: pick thin topics, generate a few questions for each in turn, and send them all to the review queue.
 import { useRef, useState } from 'react';
-import { Check, CircleAlert, LoaderCircle, Square, WandSparkles } from 'lucide-react';
+import { Check, CircleAlert, Square, WandSparkles } from 'lucide-react';
 import type { BulkTopic } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { bump, plural } from './kit';
+import { bump } from './kit';
+import { plural } from '../../../lib/text';
+import { Thinking } from '../AiText';
 
-type Row = { state: 'queued' | 'working' | 'done' | 'error'; note?: string };
+type Row = { state: 'queued' | 'working' | 'done' | 'error'; note?: string; since?: number };
 const THIN = 10;
 
 export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
@@ -35,7 +37,7 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
       failed = 0;
     for (const slug of list) {
       if (c.signal.aborted) break;
-      set(slug, { state: 'working' });
+      set(slug, { state: 'working', since: Date.now() });
       const r = await fetch('/api/ai/generate', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -58,7 +60,7 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
       } else {
         failed++;
         set(slug, { state: 'error', note: j?.error ?? (r ? 'AI did not answer.' : 'You seem to be offline.') });
-        if (r?.status === 429 || r?.status === 503) break; // a cap or a missing AI key stops the whole run
+        if (j?.code === 'cap' || r?.status === 503) break; // the daily limit or a missing AI key stops the whole run
       }
     }
     setRunning(false);
@@ -189,12 +191,7 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
                     {t.bank + t.approved + t.pending}
                   </td>
                   <td className="p-2 text-xs max-sm:hidden" aria-live="polite">
-                    {r?.state === 'working' && (
-                      <span className="inline-flex items-center gap-1 text-accent">
-                        <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
-                        Writing…
-                      </span>
-                    )}
+                    {r?.state === 'working' && <Thinking label="Writing…" since={r.since} />}
                     {r?.state === 'queued' && <span className="text-faint">{r.note ?? 'Waiting'}</span>}
                     {r?.state === 'done' && (
                       <span className="inline-flex items-center gap-1 text-ok">

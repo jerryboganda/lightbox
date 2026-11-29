@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createUser, readSession, createSession } from '../../src/server/auth';
 import { db, now } from '../../src/server/db';
-import { dayKey } from '../../src/server/analytics';
+import { dayKey } from '../../src/lib/time';
 import {
   addUser,
   aiUsage,
@@ -29,12 +29,12 @@ import {
   reportsExport,
   resolveReport,
   reviewAiMcq,
-  safePath,
   setPollClosed,
   unhideComment,
   userAction,
   usersCsv,
 } from '../../src/server/admin';
+import { safePath } from '../../src/lib/safe-path';
 import { facts, mcqs } from '../../src/lib/data';
 
 const id = (u: string) => (db.prepare('SELECT id FROM users WHERE username = ?').get(u) as { id: number }).id;

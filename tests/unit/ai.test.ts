@@ -3,6 +3,7 @@ import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import {
   AI,
+  type Chunk,
   MSG,
   approvedMcqs,
   callModel,
@@ -47,11 +48,11 @@ const deltas = (...parts: string[]) =>
   ]);
 const json = (content: string, tokens = 42) =>
   Response.json({ choices: [{ message: { content } }], usage: { total_tokens: tokens } });
-async function run<R>(g: AsyncGenerator<string, R>) {
+async function run<R>(g: AsyncGenerator<Chunk, R>) {
   let text = '',
     r = await g.next();
   while (!r.done) {
-    text += r.value;
+    if (typeof r.value === 'string') text += r.value;
     r = await g.next();
   }
   return { text, result: r.value };
@@ -181,7 +182,7 @@ describe('gateway', () => {
     fetchMock.mockResolvedValue(stream(body.match(/[\s\S]{1,7}/g)!));
     const parts: string[] = [];
     const g = call(ids['ai-m1'], { stream: true });
-    for (let r = await g.next(); !r.done; r = await g.next()) parts.push(r.value);
+    for (let r = await g.next(); !r.done; r = await g.next()) if (typeof r.value === 'string') parts.push(r.value);
     expect(parts).toEqual(['Hel', 'lo']);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).stream).toBe(true);
     const got: string[] = [];

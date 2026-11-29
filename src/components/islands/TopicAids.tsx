@@ -6,6 +6,7 @@ import { Lightbulb, RefreshCw, Sparkles, Target, Timer, X } from 'lucide-react';
 import {
   AiState,
   AiText,
+  CutOff,
   Grounding,
   Thinking,
   Thumbs,
@@ -16,6 +17,7 @@ import {
   type Quota,
 } from './AiText';
 import type { Grounded } from '../../lib/grounding';
+import { calm } from './calm';
 
 export type AidKind = 'recap' | 'mnemonic' | 'examined';
 export interface Aid {
@@ -24,6 +26,7 @@ export interface Aid {
   grounded?: Grounded;
   cached?: boolean;
   quota?: Quota;
+  cut?: boolean;
 }
 export interface TopicAidsProps {
   slug: string;
@@ -40,7 +43,7 @@ const AIDS: { kind: AidKind; label: string; Icon: typeof Timer; wait: string }[]
 ];
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-export default function TopicAids({ slug, enabled, admin = false, cached, votes = {} }: TopicAidsProps) {
+function TopicAids({ slug, enabled, admin = false, cached, votes = {} }: TopicAidsProps) {
   const [kind, setKind] = useState<AidKind | null>(null);
   const [got, setGot] = useState<Partial<Record<AidKind, Aid>>>(() =>
     Object.fromEntries(Object.entries(cached).map(([k, v]) => [k, { ...v, cached: true }])),
@@ -60,6 +63,7 @@ export default function TopicAids({ slug, enabled, admin = false, cached, votes 
           grounded: s.done?.grounded,
           cached: s.done?.cached,
           quota: s.done?.quota,
+          cut: s.done?.cut,
         },
       }));
   }, [s.phase, s.done]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,7 +79,7 @@ export default function TopicAids({ slug, enabled, admin = false, cached, votes 
 
   const ask = (k: AidKind, fresh = false) => {
     setStreamKind(k);
-    if (fresh)
+    if (fresh || got[k]?.cut)
       setGot((g) => {
         const n = { ...g };
         delete n[k];
@@ -159,7 +163,7 @@ export default function TopicAids({ slug, enabled, admin = false, cached, votes 
             <div className="mt-3" aria-live="polite" aria-busy={streaming || revealing}>
               {streaming && s.phase === 'wait' && (
                 <div className="grid gap-2.5">
-                  <Thinking label={meta.wait} />
+                  <Thinking label={meta.wait} since={s.since} waiting={s.waiting} />
                   <span className="skeleton ai-scan block h-3.5 w-11/12" />
                   <span className="skeleton block h-3.5 w-4/5" />
                   <span className="skeleton block h-3.5 w-2/3" />
@@ -174,13 +178,14 @@ export default function TopicAids({ slug, enabled, admin = false, cached, votes 
               )}
               {streaming && s.phase === 'error' && (
                 <div className={s.text ? 'mt-3' : ''}>
-                  <AiState status={s.status} error={s.error} onRetry={() => ask(kind)} />
+                  <AiState status={s.status} error={s.error} code={s.code} onRetry={() => ask(kind)} />
                 </div>
               )}
               {!streaming && !aid && !enabled && <p className="ai-note">AI is not configured on this server.</p>}
             </div>
             {aid && !streaming && !revealing && (
               <footer className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <CutOff cut={aid.cut} onAgain={enabled ? () => ask(kind) : undefined} />
                 <Grounding grounded={aid.grounded} cites={aid.cites.length} />
                 <p className="ai-note">
                   {aid.cached ? 'Shared with the class · no AI request used' : quotaText(aid.quota)}
@@ -196,3 +201,5 @@ export default function TopicAids({ slug, enabled, admin = false, cached, votes 
     </div>
   );
 }
+
+export default calm(TopicAids);

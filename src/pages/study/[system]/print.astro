@@ -3,6 +3,7 @@ import App from '../../../layouts/App.astro';
 import Icon from '../../../components/Icon.astro';
 import Status from '../../../components/Status.astro';
 import { factById, LABELS, SYSTEMS, topics } from '../../../lib/data';
+import { dayKey } from '../../../lib/time';
 
 const { system } = Astro.params;
 const meta = SYSTEMS[system!];
@@ -12,7 +13,7 @@ const ids = [...new Set(list.flatMap((t) => t.sections.flatMap((s) => s.bullets.
 const fs = ids.map((id) => factById.get(id)).filter((f) => !!f);
 const sources = [...new Set(fs.flatMap((f) => f.sources))].sort();
 const files = [...new Set(fs.map((f) => f.file))].sort();
-const printedAt = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+const printedAt = dayKey();
 const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
 ---
 
@@ -72,7 +73,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
             <h3 class="s-head">{s.heading}</h3>
             <ul class="bullets">
               {s.bullets.map((b) => (
-                <li class="pbullet">
+                <li class="pbullet longform">
                   <span>{b.text}</span>
                   <span class="meta">
                     <Status label={b.label} />

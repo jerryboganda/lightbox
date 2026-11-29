@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { CircleAlert, CircleCheck, PlugZap, ThumbsDown, ThumbsUp, TriangleAlert, BookX } from 'lucide-react';
 import { reduced } from '../../scripts/motion';
 import type { Grounded } from '../../lib/grounding';
+import type { AiCode, Status } from '../../server/ai';
 import '../../styles/ai.css';
 
 export interface CiteInfo {
@@ -24,21 +25,26 @@ export interface Done {
   admin?: boolean;
   grounded?: Grounded;
   grade?: 'got' | 'partial' | 'missed' | null;
+  /** The model stopped early; the answer was not shared with the class. */
+  cut?: boolean;
 }
 export interface StreamResult {
   done?: Done;
   error?: string;
   status?: number;
   quota?: Quota;
+  code?: AiCode;
   aborted?: boolean;
 }
 
-/** POSTs JSON and reads the server's events ({d}, {done}, {error}). Errors before the stream come back with their HTTP status. */
+/** POSTs JSON and reads the server's events ({d}, {queue}, {shared}, {done}, {error}); comment lines keep the
+ *  connection alive and are skipped. Errors before the stream come back with their HTTP status. */
 export async function streamAi(
   url: string,
   body: object,
   onDelta: (d: string) => void,
   signal?: AbortSignal,
+  onStatus?: (s: Status) => void,
 ): Promise<StreamResult> {
   try {
     const r = await fetch(url, {
@@ -49,7 +55,7 @@ export async function streamAi(
     });
     if (!r.ok || !r.body || !r.headers.get('content-type')?.includes('text/event-stream')) {
       const j = await r.json().catch(() => null);
-      return { error: j?.error ?? 'AI did not answer.', status: r.status, quota: j?.quota };
+      return { error: j?.error ?? 'AI did not answer.', status: r.status, quota: j?.quota, code: j?.code };
     }
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
@@ -65,9 +71,11 @@ export async function streamAi(
         buf = buf.slice(i + 2);
         if (!line) continue;
         const j = JSON.parse(line.slice(5));
-        if (typeof j.d === 'string') onDelta(j.d);
-        else if (j.done) return { done: j };
-        else if (j.error) return { error: j.error };
+        if (typeof j.d === 'string') {
+          if (j.d) onDelta(j.d); // an empty chunk is not the first word
+        } else if (j.done) return { done: j };
+        else if (j.error) return { error: j.error, code: j.code };
+        else onStatus?.(j);
       }
     }
     return { error: 'The answer was cut off. Try again.' };
@@ -84,6 +92,10 @@ export interface StreamState {
   error?: string;
   status?: number;
   quota?: Quota;
+  code?: AiCode;
+  /** When the request started, for the elapsed-time counter. */
+  since?: number;
+  waiting?: Status;
 }
 /** One streamed answer at a time; a new run or unmounting aborts the previous one. */
 export function useAiStream(url: string) {
@@ -95,20 +107,24 @@ export function useAiStream(url: string) {
       ac.current?.abort();
       const c = (ac.current = new AbortController());
       let text = '';
-      set({ phase: 'wait', text });
+      const since = Date.now();
+      set({ phase: 'wait', text, since });
       const r = await streamAi(
         url,
         body,
         (d) => {
           text += d;
-          set({ phase: 'stream', text });
+          if (ac.current === c) set({ phase: 'stream', text, since });
         },
         c.signal,
+        (waiting) => {
+          if (ac.current === c) set({ phase: 'wait', text, since, waiting });
+        },
       );
       if (ac.current !== c) return r;
       if (r.aborted)
         set({ phase: 'idle', text: '' }); // a stopped answer is dropped, so reopening asks again instead of showing it cut short
-      else if (r.error) set({ phase: 'error', text, error: r.error, status: r.status, quota: r.quota });
+      else if (r.error) set({ phase: 'error', text, error: r.error, status: r.status, quota: r.quota, code: r.code });
       else set({ phase: 'done', text, done: r.done });
       return r;
     },
@@ -316,7 +332,29 @@ export function AiText({
   );
 }
 
-export function Thinking({ label }: { label: string }) {
+/** Whole seconds since `since`, ticking. */
+function useSeconds(since?: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since === undefined) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [since]);
+  return since === undefined ? null : Math.max(0, Math.floor((now - since) / 1000));
+}
+
+const waitingText = (w?: Status) =>
+  !w
+    ? null
+    : 'shared' in w
+      ? 'A classmate is already asking this. Their answer will appear here.'
+      : w.queue === 1
+        ? 'Waiting for a free slot. You are next.'
+        : `Waiting for a free slot. You are number ${w.queue} in line.`;
+
+export function Thinking({ label, since, waiting }: { label: string; since?: number; waiting?: Status }) {
+  const seconds = useSeconds(since);
   return (
     <span className="ai-think">
       <span className="ai-dots" aria-hidden="true">
@@ -324,8 +362,30 @@ export function Thinking({ label }: { label: string }) {
         <i />
         <i />
       </span>
-      {label}
+      {waitingText(waiting) ?? label}
+      {/* Hidden from screen readers, so the live region does not announce every second. */}
+      {seconds !== null && (
+        <span className="num ai-secs" aria-hidden="true">
+          {seconds} s
+        </span>
+      )}
     </span>
+  );
+}
+
+/** Under an answer the model did not finish: such answers are not shared, so asking again gets a fresh one. */
+export function CutOff({ cut, onAgain }: { cut?: boolean; onAgain?: () => void }) {
+  if (!cut) return null;
+  return (
+    <p className="ai-note ai-cut" role="status">
+      <TriangleAlert size={12} aria-hidden="true" />
+      The answer was cut short.
+      {onAgain && (
+        <button type="button" className="ai-again" onClick={onAgain}>
+          Ask again
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -409,8 +469,18 @@ export function Thumbs({
   );
 }
 
-/** Not configured (503), limits (429) and failures, each with a plain next step. */
-export function AiState({ status, error, onRetry }: { status?: number; error?: string; onRetry?: () => void }) {
+/** Not configured (503), the daily limit, a busy server and failures, each with a plain next step. */
+export function AiState({
+  status,
+  error,
+  code,
+  onRetry,
+}: {
+  status?: number;
+  error?: string;
+  code?: AiCode;
+  onRetry?: () => void;
+}) {
   if (status === 503) {
     return (
       <div className="ai-state" role="status">
@@ -427,9 +497,9 @@ export function AiState({ status, error, onRetry }: { status?: number; error?: s
       <CircleAlert size={18} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <strong>{error || 'AI did not answer.'}</strong>
-        {status === 429 && 'Limits keep the AI fair for the whole class.'}
+        {code === 'cap' && 'Limits keep the AI fair for the whole class.'}
       </span>
-      {onRetry && status !== 429 && (
+      {onRetry && code !== 'cap' && (
         <button type="button" className="btn btn-sm shrink-0" onClick={onRetry}>
           Try again
         </button>

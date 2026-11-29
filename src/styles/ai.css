@@ -42,8 +42,9 @@
 
 /* Answer text: paragraphs, lists and bold only, rendered as React text (never HTML). */
 .ai-prose {
-  font-size: 0.9375rem;
-  line-height: 1.68;
+  font-size: 1rem;
+  line-height: 1.7;
+  max-width: 28em;
   overflow-wrap: anywhere;
 }
 .ai-prose > * + * {
@@ -1016,4 +1017,23 @@ dialog.ai-dialog::backdrop {
 [data-motion='reduced'] .tc-orb span,
 [data-motion='reduced'] .tc-av.is-live svg {
   animation: none;
+}
+
+.ai-secs {
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+.ai-cut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--signal);
+}
+.ai-again {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--ink);
+  min-height: 1.75rem;
+  cursor: pointer;
 }

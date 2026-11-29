@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpRight,
@@ -12,6 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { hasMark, loadMarks, marksVersion, subscribeMarks } from '../../scripts/marks';
+import { linkParts } from '../../lib/text';
+import { fetchJson } from '../../lib/fetch-json';
+import LoadError from './LoadError';
+import { calm } from './calm';
+import { reduced } from '../../scripts/motion';
 
 type Fact = {
   id: string;
@@ -36,12 +41,10 @@ const LABELS = [
   ['disputed', 'Disputed'],
 ] as const;
 const isClash = (f: Fact) => / vs |Paper:|Published Graf|AS PRINTED/.test(f.edition);
-const host = (u: string) => {
-  try {
-    return new URL(u).hostname.replace(/^www\./, '');
-  } catch {
-    return u;
-  }
+/** "host › page" for a source link. */
+const label = (u: string) => {
+  const l = linkParts(u, 50);
+  return l.page ? `${l.host} › ${l.page}` : l.host;
 };
 
 function Highlight({ text, q }: { text: string; q: string }) {
@@ -57,7 +60,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
   );
 }
 
-export default function FactsExplorer({
+function FactsExplorer({
   systems,
   topicTitles,
 }: {
@@ -77,6 +80,21 @@ export default function FactsExplorer({
   const [limit, setLimit] = useState(60);
   const focusId = useRef<string | null>(null);
   const marks = useSyncExternalStore(subscribeMarks, marksVersion, () => 0);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    Promise.all([fetchJson<Fact[]>('/api/data/facts'), fetchJson<Card[]>('/api/data/anki')])
+      .then(([f, a]) => {
+        setFacts(f);
+        setCards(new Map(a.map((c) => [c.factId, c])));
+        if (focusId.current) {
+          setOpen(focusId.current);
+          setLimit(1000);
+        }
+      })
+      .catch(() => setFailed(true));
+  }, []);
 
   useEffect(() => {
     const p = new URLSearchParams(location.search);
@@ -88,17 +106,8 @@ export default function FactsExplorer({
     setSpecial(p.get('only') || '');
     focusId.current = p.get('id');
     loadMarks();
-    Promise.all([fetch('/api/data/facts').then((r) => r.json()), fetch('/api/data/anki').then((r) => r.json())]).then(
-      ([f, a]: [Fact[], Card[]]) => {
-        setFacts(f);
-        setCards(new Map(a.map((c) => [c.factId, c])));
-        if (focusId.current) {
-          setOpen(focusId.current);
-          setLimit(1000);
-        }
-      },
-    );
-  }, []);
+    load();
+  }, [load]);
 
   useEffect(() => {
     const p = new URLSearchParams();
@@ -117,7 +126,9 @@ export default function FactsExplorer({
       const id = focusId.current;
       focusId.current = null;
       requestAnimationFrame(() =>
-        document.getElementById(`fact-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+        document
+          .getElementById(`fact-${id}`)
+          ?.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }),
       );
     }
   }, [facts]);
@@ -278,12 +289,14 @@ export default function FactsExplorer({
             Showing <span className="num text-ink">{shown.length}</span> of <span className="num">{facts.length}</span>{' '}
             facts
           </>
-        ) : (
+        ) : failed ? null : (
           'Loading facts…'
         )}
       </p>
 
-      {!facts ? (
+      {!facts && failed ? (
+        <LoadError what="the facts" onRetry={load} />
+      ) : !facts ? (
         <div className="space-y-2">
           {Array.from({ length: 8 }, (_, i) => (
             <div key={i} className="skeleton h-16" />
@@ -323,7 +336,7 @@ export default function FactsExplorer({
                     {/* The text button stretches over the whole row; links and toggles sit above it. */}
                     <button
                       type="button"
-                      className="block w-full text-left leading-relaxed after:absolute after:inset-0 after:content-['']"
+                      className="longform block w-full text-left after:absolute after:inset-0 after:content-['']"
                       onClick={() => setOpen(isOpen ? null : f.id)}
                       aria-expanded={isOpen}
                     >
@@ -394,15 +407,7 @@ export default function FactsExplorer({
                                       className="inline-flex max-w-full items-center gap-1.5 text-accent hover:underline"
                                     >
                                       <ExternalLink size={13} className="shrink-0" />
-                                      <span className="truncate">
-                                        {host(u)}
-                                        {new URL(u).pathname.length > 1
-                                          ? ' › ' +
-                                            decodeURIComponent(
-                                              new URL(u).pathname.split('/').filter(Boolean).pop() || '',
-                                            ).slice(0, 50)
-                                          : ''}
-                                      </span>
+                                      <span className="truncate">{label(u)}</span>
                                     </a>
                                   </li>
                                 ))}
@@ -412,7 +417,7 @@ export default function FactsExplorer({
                           {f.note && (
                             <div>
                               <div className="text-xs text-faint">Verification note</div>
-                              <p className="mt-1 text-muted">{f.note}</p>
+                              <p className="longform mt-1 text-muted">{f.note}</p>
                             </div>
                           )}
                         </div>
@@ -424,7 +429,7 @@ export default function FactsExplorer({
                                 Flashcard
                               </div>
                               <p className="mt-1.5 font-medium">{card.front}</p>
-                              <p className="mt-1 text-muted">{card.back}</p>
+                              <p className="longform mt-1 text-muted">{card.back}</p>
                             </div>
                           )}
                           <a href={`/facts/${f.id}`} className="btn btn-sm">
@@ -466,3 +471,5 @@ export default function FactsExplorer({
     </div>
   );
 }
+
+export default calm(FactsExplorer);

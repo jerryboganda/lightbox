@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { fail, item, listMarks, readBody, setMark } from '../../server/personal';
+import { fail, readBody } from '../../server/http';
+import { item, listMarks, setMark } from '../../server/personal';
 
 export const GET: APIRoute = ({ locals }) =>
   Response.json(listMarks(locals.user!.id), { headers: { 'cache-control': 'no-store' } });

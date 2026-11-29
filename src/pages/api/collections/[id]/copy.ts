@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { copyCollection, fail, intId } from '../../../../server/personal';
+import { copyCollection } from '../../../../server/personal';
+import { fail, intId } from '../../../../server/http';
 
 export const POST: APIRoute = ({ locals, params }) => {
   const id = copyCollection(locals.user!.id, intId(params.id));

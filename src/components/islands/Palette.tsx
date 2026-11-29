@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
 import MiniSearch, { type Query } from 'minisearch';
 import { AnimatePresence, motion } from 'motion/react';
@@ -31,9 +31,12 @@ import {
   Clock,
   Keyboard,
   Wand,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { expansions } from '../../lib/synonyms';
+import { fetchJson } from '../../lib/fetch-json';
+import { calm } from './calm';
 
 type Doc = {
   id: string;
@@ -82,13 +85,14 @@ const whereAmI = (): Here => {
   };
 };
 
-export default function Palette({ isAdmin }: { isAdmin: boolean }) {
+function Palette({ isAdmin }: { isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [here, setHere] = useState<Here>(null);
   const [scope, setScope] = useState<Scope>('all');
+  const [failed, setFailed] = useState(false);
   const loading = useRef(false);
 
   useEffect(() => {
@@ -134,15 +138,19 @@ export default function Palette({ isAdmin }: { isAdmin: boolean }) {
     setHere(whereAmI());
     setScope('all');
   }, [open]);
+  const load = useCallback(() => {
+    if (loading.current) return;
+    loading.current = true;
+    setFailed(false);
+    fetchJson<Doc[]>('/api/search-index')
+      .then(setDocs)
+      .catch(() => setFailed(true))
+      .finally(() => (loading.current = false));
+  }, []);
+  // Reopening the palette after a failed load tries again.
   useEffect(() => {
-    if (open && !docs && !loading.current) {
-      loading.current = true;
-      fetch('/api/search-index')
-        .then((r) => r.json())
-        .then(setDocs)
-        .finally(() => (loading.current = false));
-    }
-  }, [open, docs]);
+    if (open && !docs) load();
+  }, [open, docs, load]);
 
   const ms = useMemo(() => {
     if (!docs) return null;
@@ -370,12 +378,20 @@ export default function Palette({ isAdmin }: { isAdmin: boolean }) {
                     )}
                   </>
                 )}
-                {q.trim().length >= 2 && !docs && (
+                {q.trim().length >= 2 && !docs && !failed && (
                   <div className="space-y-2 p-2">
                     {[0, 1, 2].map((i) => (
                       <div key={i} className="skeleton h-10" />
                     ))}
                   </div>
+                )}
+                {q.trim().length >= 2 && !docs && failed && (
+                  <Command.Group heading="Search did not load" className="pal-group">
+                    <Command.Item value="search:retry" onSelect={load} className="pal-item">
+                      <RotateCcw size={17} className="text-accent" />
+                      Check your connection and try again
+                    </Command.Item>
+                  </Command.Group>
                 )}
                 {q.trim().length < 2 && recent.length > 0 && (
                   <Command.Group heading="Recent searches" className="pal-group">
@@ -440,3 +456,5 @@ export default function Palette({ isAdmin }: { isAdmin: boolean }) {
     </AnimatePresence>
   );
 }
+
+export default calm(Palette);

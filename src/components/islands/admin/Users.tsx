@@ -1,6 +1,6 @@
 // Accounts: directory with search and filters, per-person activity, and create one or several accounts.
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import {
   Check,
   ClipboardList,
@@ -17,7 +17,11 @@ import {
 } from 'lucide-react';
 import type { UserRow } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { ago, api, bump, Credentials, fail, full, initials, ONBOARD_KEY, plural, useConfirm, type Cred } from './kit';
+import { ago, initials, plural } from '../../../lib/text';
+import { api, bump, Credentials, fail, full, ONBOARD_KEY, useConfirm, type Cred } from './kit';
+import { DAY } from '../../../lib/time';
+import { calm } from '../calm';
+import { reduced } from '../../../scripts/motion';
 
 export interface AdminUsersProps {
   users: UserRow[];
@@ -26,7 +30,6 @@ export interface AdminUsersProps {
   filter?: string;
   announced?: number;
 }
-const DAY = 86_400_000;
 const FILTERS = [
   ['all', 'All'],
   ['admins', 'Admins'],
@@ -39,8 +42,8 @@ type Filter = (typeof FILTERS)[number][0];
 const sortUsers = (a: UserRow, b: UserRow) =>
   a.disabled - b.disabled || a.role.localeCompare(b.role) || a.username.localeCompare(b.username);
 
-export default function AdminUsers({ users: initial, meId, now, filter: f0, announced = 0 }: AdminUsersProps) {
-  const reduce = useReducedMotion();
+function AdminUsers({ users: initial, meId, now, filter: f0, announced = 0 }: AdminUsersProps) {
+  const reduce = useReducedMotionConfig();
   const [users, setUsers] = useState(initial);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>(FILTERS.some(([k]) => k === f0) ? (f0 as Filter) : 'all');
@@ -147,7 +150,7 @@ export default function AdminUsers({ users: initial, meId, now, filter: f0, anno
         announced={announced}
         onAwaiting={() => {
           pickFilter('awaiting');
-          document.getElementById('dir-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          document.getElementById('dir-h')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
         }}
       />
       <CreatePanel onAdded={added} />
@@ -632,3 +635,5 @@ function CreatePanel({ onAdded }: { onAdded: (rows: UserRow[], creds: Cred[]) =>
     </section>
   );
 }
+
+export default calm(AdminUsers);

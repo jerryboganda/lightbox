@@ -103,10 +103,14 @@ export const coverage = coverageJson as CoverageRow[];
 export const pages = pagesJson as PageRow[];
 export const unreadable = unreadableJson as string[];
 export const stats = statsJson;
+/** Changes with every content export: key caches that hold content on it. */
+export const CONTENT_REV = statsJson.generatedAt;
 
 export const factById = new Map(facts.map((f) => [f.id, f]));
 export const topicBySlug = new Map(topics.map((t) => [t.slug, t]));
 export const cardByFact = new Map(cards.map((c) => [c.factId, c]));
+/** Every past-paper question, playable or not. */
+export const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
 
 export const SYSTEMS: Record<string, { label: string; icon: string; blurb: string }> = {
   neuro: { label: 'Neuroradiology', icon: 'Brain', blurb: 'Brain, spine, vessels and haemorrhage' },

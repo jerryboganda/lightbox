@@ -2,6 +2,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, KeyRound, MessageCircle, Printer, TriangleAlert } from 'lucide-react';
 import { toast } from '../../../scripts/toast';
+import { clockTime } from '../../../lib/time';
+import { shortDate } from '../../../lib/text';
 
 export async function api<T = any>(url: string, method = 'POST', body?: unknown): Promise<T> {
   const r = await fetch(url, {
@@ -18,43 +20,10 @@ export async function api<T = any>(url: string, method = 'POST', body?: unknown)
 }
 export const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That did not work. Try again.', 'bad');
 
-// Dates by hand in Pakistan time: the server and browser ICU builds can disagree ("Sept" / "Sep") and break hydration.
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const pk = (t: number) => new Date(t + 5 * 3_600_000);
-const day = (t: number, year: boolean) => {
-  const d = pk(t);
-  return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}${year ? ` ${d.getUTCFullYear()}` : ''}`;
-};
-/** Relative time against the server's clock at render, so the first client render matches the HTML. */
-export const ago = (t: number, now: number) => {
-  const s = (now - t) / 1000;
-  return s < 60
-    ? 'just now'
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86_400
-        ? `${Math.round(s / 3600)} h ago`
-        : s < 7 * 86_400
-          ? `${Math.round(s / 86_400)} d ago`
-          : day(t, s > 300 * 86_400);
-};
-export const full = (t: number) => {
-  const d = pk(t);
-  return `${day(t, true)}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} PKT`;
-};
-export const initials = (s: string) =>
-  s
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || '?';
+export const full = (t: number) => `${shortDate(t, true)}, ${clockTime(t)} PKT`;
 /** First name for friendly copy, skipping titles: "Dr Ayesha Amjad" -> "Ayesha". */
 export const first = (name: string) =>
   name.split(/\s+/).find((w) => w && !/^(dr|prof|mr|mrs|ms|miss)\.?$/i.test(w)) ?? name;
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** Keeps the count beside a console tab in step with in-place changes. */
 export function bump(tab: string, d: number) {
   const c = document.querySelector(`[data-tab-count="${tab}"]`);

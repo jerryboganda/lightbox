@@ -97,7 +97,7 @@ AI features run through the OpenCode Go gateway (see the `OPENCODE_API_KEY` and 
 - **Disputed-evidence summaries**
 - **Generate MCQs**
 
-All of them are labelled as AI, cite the Lightbox fact IDs they used, and never replace verified content. Answers are cached, and each person has a daily cap (`AI_DAILY_CAP`).
+All of them are labelled as AI, cite the Lightbox fact IDs they used, and never replace verified content. Complete answers are cached (cut-off ones are not), students opening the same item at once share one request, and each person has a daily cap (`AI_DAILY_CAP`).
 
 Generated MCQs go into the approval queue on **Admin › AI review** as **pending**. For each one, check the stem, the options, the key and the explanation against the cited facts. You can edit them inline. Then:
 
@@ -141,9 +141,9 @@ Students can turn on one study reminder a day under **Account › Study settings
 
 1. On a development machine, run `npm run vapid`. It prints three lines.
 2. Paste them into `/opt/lightbox/.env` as `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` or `https:` contact).
-3. Restart the web container.
+3. Recreate the web container so it reads them: `cd /opt/lightbox && TAG=$(cat .tag) docker compose up -d --force-recreate web`.
 
-Without the keys, the reminder setting is hidden. Pushes arrive empty and the app asks the server what to show, so no study data passes through the browser vendors' push services. Keep the same keys: changing them silently breaks everyone's existing subscriptions.
+Without the keys, the reminder setting is hidden. Pushes arrive empty and the app asks the server what to show, so no study data passes through the browser vendors' push services. Keep the same keys: changing them silently breaks everyone's existing subscriptions. A subscription is removed only when the push service says it is gone (404 or 410), so an outage never unsubscribes anyone.
 
 ## Exports and the pipeline
 
@@ -191,14 +191,16 @@ scp vps:/opt/lightbox/backups/lightbox-2026-10-05-03-00.db .
 
 ```bash
 cd /opt/lightbox
-docker compose stop web
-cp data/lightbox.db data/lightbox.before-restore.db          # keep the current state, just in case
+docker compose stop web backup
+keep=data/before-restore-$(date +%F-%H%M); mkdir "$keep"
+mv data/lightbox.db* "$keep"/            # the current state, with its write-ahead files, just in case
 cp backups/lightbox-2026-10-05-03-00.db data/lightbox.db
-rm -f data/lightbox.db-wal data/lightbox.db-shm              # stale write-ahead files must not be replayed onto the restored copy
 chown 1000:1000 data/lightbox.db
-docker compose start web
+docker compose start web backup
 curl -s https://lightbox.polytronx.com/api/health
 ```
+
+Move the whole set of `lightbox.db*` files: recent writes live in `lightbox.db-wal`, and an old one left beside the restored copy would be replayed onto it.
 
 Anything written after the backup was taken is lost. That includes reviews, comments and new accounts, so tell the class.
 
@@ -210,9 +212,9 @@ Rotate the key if it may have leaked or a classmate has seen it, or as routine h
 
 1. Create a new key in the OpenCode dashboard.
 2. On the VPS, edit `/opt/lightbox/.env` and replace `OPENCODE_API_KEY=` with the new key.
-3. Recreate the web container so it reads the new environment. A plain `restart` keeps the old values.
+3. Recreate the web container so it reads the new environment. A plain `restart` keeps the old values. `TAG` keeps the version that is running (each deploy records it in `.tag`); without it Compose starts `latest`, which may be a build that failed its health check.
    ```bash
-   cd /opt/lightbox && docker compose up -d --force-recreate web
+   cd /opt/lightbox && TAG=$(cat .tag) docker compose up -d --force-recreate web
    ```
 4. Open any fact page and press **Explain** to check that the AI answers.
 5. Revoke the old key in the OpenCode dashboard.

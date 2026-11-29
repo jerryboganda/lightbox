@@ -1,9 +1,10 @@
 import type { APIRoute } from 'astro';
 import { facts, images, mcqs, topics } from '../../lib/data';
 import { factTopics, mcqTopics } from '../../server/analytics';
+import { clip } from '../../lib/text';
+import { isPlayable } from '../../lib/quiz';
 
 let cache: string | null = null;
-const clip = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 // tp: the topics an item belongs to, sys: its system. The palette uses them for "In this topic" and "In this system".
 const sysOf = new Map(topics.map((t) => [t.slug, t.system]));
 const systems = (slugs: string[]) => [...new Set(slugs.map((s) => sysOf.get(s)).filter(Boolean))];
@@ -27,13 +28,14 @@ export const GET: APIRoute = () => {
         title: clip(f.fact, 120),
         text: `${f.id} · ${f.file} p${f.unit}`,
         ...(f.fact.length > 120 && { body: f.fact }),
-        href: `/facts?id=${f.id}`,
+        href: `/facts/${f.id}`,
         label: f.label,
         tp,
         sys: tp.length ? systems(tp) : [f.system],
       };
     }),
-    ...mcqs.map((m) => {
+    // Only questions the player can show; the others have no options in the paper and are reached from their page.
+    ...mcqs.filter(isPlayable).map((m) => {
       const tp = mcqTopics.get(m.qid) ?? [];
       return {
         id: m.qid,

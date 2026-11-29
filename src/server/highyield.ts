@@ -1,8 +1,10 @@
 // The personal high-yield sheet: weak topics and the facts behind them, ranked from the caller's own evidence.
 import { db } from './db';
-import { DAY, weakOnly } from './analytics';
+import { DAY } from '../lib/time';
+import { weakOnly } from './analytics';
 import { factById, shortFile, topicBySlug, type Fact, type Label } from '../lib/data';
 import { unitWord } from '../lib/sources';
+import { plural } from '../lib/text';
 
 export interface SheetLine {
   text: string;
@@ -29,7 +31,6 @@ export interface SheetFact {
 
 const KEEP = 10;
 const now = () => Date.now();
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Facts this person struggles with: lapses, recent Again ratings and weak marks, scored like the weak-topic list. */
 export function troubleFacts(uid: number) {

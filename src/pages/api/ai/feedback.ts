@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { setFeedback } from '../../../server/ai';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // { kind: 'tutor' | 'explain' | 'mistake' | 'aid' | 'coach', ref, vote: 1 | -1 | 0 }. 0 clears the vote.
 export const POST: APIRoute = async ({ request, locals }) => {

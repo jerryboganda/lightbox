@@ -64,9 +64,6 @@
     --d4: 200ms;
   }
 }
-[data-density='compact'] {
-  --gap: 0.5rem;
-}
 
 @theme inline {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
@@ -503,4 +500,17 @@ html:not([data-reader]) [data-focus-toggle] {
   background: var(--bg);
   border-color: transparent;
   backdrop-filter: none;
+}
+
+/* Long-form reading (notes, facts, page text): large enough for a phone, lines of 70 characters at most. */
+.longform {
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  max-width: 28em;
+}
+/* Reading views start quiet: a status dot on every line, a badge only where care is needed, fact IDs on tap. */
+html:not([data-view='detailed'])
+  [data-line]:not(.ids-open)
+  :is(.factchip, .fchip, .mtag, .line-meta .badge.s-cited, .line-meta .badge.s-agreed) {
+  display: none;
 }

@@ -5,9 +5,11 @@ import Status from '../../components/Status.astro';
 import MarkToggle from '../../components/MarkToggle.astro';
 import { SYSTEMS, topicBySlug } from '../../lib/data';
 import { db } from '../../server/db';
-import { dayStart, topicFacts, weakFor } from '../../server/analytics';
+import { dayStart } from '../../lib/time';
+import { topicFacts, weakFor } from '../../server/analytics';
 import { deckStatus, factStates, type FactState } from '../../server/progress';
-import { configOf, lastFix, results, topicQuestions } from '../../server/exams';
+import { configOf, FIX_COUNT, itemsOf, lastFix, results, topicQuestions } from '../../server/exams';
+import { fixPass } from '../../lib/quiz';
 
 const uid = Astro.locals.user!.id;
 const t = topicBySlug.get(Astro.params.slug ?? '');
@@ -37,7 +39,12 @@ const fx = lastFix(uid, t.slug);
 const res = fx?.finished_at ? results(fx) : null;
 const before = fx ? (configOf(fx).before ?? null) : null;
 const hasQs = topicQuestions(t.slug).length > 0;
-const passed = !!res && res.keyed > 0 && res.right * 3 >= res.keyed * 2;
+const passed = !!res && res.keyed > 0 && res.right >= fixPass(res.keyed);
+// How many questions the open check has, or the next one will have.
+const asked = fx && !fx.finished_at ? itemsOf(fx).length : Math.min(FIX_COUNT, topicQuestions(t.slug).length);
+const WORDS = ['no', 'one', 'two', 'three'];
+const questions = `${WORDS[asked] ?? asked} question${asked === 1 ? '' : 's'}`;
+const need = (n: number) => `${fixPass(n)} of ${n}`;
 const nowScore = w?.score ?? 0;
 
 // Key points: the student's shakiest facts first, never a disputed one; shown in note order.
@@ -81,8 +88,9 @@ const back = `/fix/${t.slug}`;
     </p>
     <h1 class="mt-2 text-2xl font-medium sm:text-[1.75rem]">{t.title}</h1>
     <p class="mt-1 max-w-[65ch] text-muted">
-      Four short steps: re-read the key points, drill the cards, answer three questions, then see if it is fixed. Pass
-      the check (2 of 3) and older slips on this topic stop counting against you.
+      {hasQs
+        ? `Four short steps: re-read the key points, drill the cards, answer ${questions}, then see if it is fixed. Pass the check (${need(asked)}) and older slips on this topic stop counting against you.`
+        : 'Re-read the key points and drill the cards. No past-paper question covers this topic yet, so there is no check.'}
     </p>
     <div class="mt-4 flex flex-wrap items-center gap-2 text-sm">
       {w ? (
@@ -127,7 +135,7 @@ const back = `/fix/${t.slug}`;
                 aria-hidden="true"
               ></span>
               <div class="min-w-0">
-                <p class="leading-relaxed">{b.text.replace(/^Paper differs:\s*/, 'Paper differs. ')}</p>
+                <p class="longform">{b.text.replace(/^Paper differs:\s*/, 'Paper differs. ')}</p>
                 <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-faint">
                   <Status label={b.label} />
                   {b.state && <span>{STATE[b.state]}</span>}
@@ -172,7 +180,7 @@ const back = `/fix/${t.slug}`;
         {steps[2] ? <Icon name="Check" size={15} /> : '3'}
       </span>
       <div class="min-w-0 flex-1">
-        <h2 class="text-lg font-medium">Answer three questions</h2>
+        <h2 class="text-lg font-medium">{hasQs ? `Answer ${questions}` : 'Answer questions'}</h2>
         {hasQs ? (
           <>
             <p class="mt-0.5 text-sm text-muted">
@@ -232,7 +240,7 @@ const back = `/fix/${t.slug}`;
             <p class="mt-1 max-w-[60ch] text-sm text-muted">
               {passed
                 ? 'Passed. Earlier slips on this topic no longer count; new ones will. Your spaced reviews will keep checking it.'
-                : `Not yet: you need 2 of 3. Drill the cards once more, then take a new check.`}
+                : `Not yet: you need ${need(res.keyed)}. Drill the cards once more, then take a new check.`}
             </p>
           </>
         ) : (

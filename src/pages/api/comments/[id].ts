@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { deleteComment, editComment } from '../../../server/class';
-import { fail, intId, readBody } from '../../../server/personal';
+import { fail, intId, readBody } from '../../../server/http';
 
 // { body } edits your own comment.
 export const PATCH: APIRoute = async ({ params, request, locals }) => {

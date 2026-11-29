@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 import { pushCount, subscribe, unsubscribe, vapid } from '../../../server/push';
 
 // POST { endpoint, keys: { p256dh, auth } } saves this browser for reminders; DELETE { endpoint } forgets it.

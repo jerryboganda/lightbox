@@ -1,0 +1,51 @@
+---
+// The status dot at the start of a reading line (an element with data-line). In the quiet view, tapping it (or the
+// line) shows the line's fact IDs; the handler is in App.astro.
+import { LABELS } from '../lib/data';
+interface Props {
+  label?: string | null;
+}
+const { label } = Astro.props;
+const text = label && label in LABELS ? LABELS[label as keyof typeof LABELS].text : 'Note';
+---
+
+<button
+  type="button"
+  class="line-dot"
+  data-line-toggle
+  aria-expanded="false"
+  aria-label={`${text} line: show fact IDs`}
+  title={text}
+>
+  <span class={`dot s-${label ?? 'neutral'}`} aria-hidden="true"></span>
+</button>
+
+<style>
+  /* As tall as the line and wider than the dot, without moving the text. */
+  .line-dot {
+    flex: none;
+    align-self: stretch;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    width: 2.15rem;
+    margin: -0.75rem -0.85rem -0.75rem -0.9rem;
+    padding-top: 0.75rem;
+    cursor: pointer;
+  }
+  .line-dot:disabled {
+    cursor: default;
+  }
+  .dot {
+    margin-top: 0.68rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 99px;
+    background: var(--c);
+    flex: none;
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--c) 16%, transparent);
+  }
+  :global([data-focus='on']) .dot {
+    margin-top: 0.78rem;
+  }
+</style>

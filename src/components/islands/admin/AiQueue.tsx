@@ -1,10 +1,12 @@
 // AI question review: edit inline, check against the grounding facts, approve or reject with a reason.
 import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import { ArrowUpRight, Check, CircleCheckBig, Plus, Save, Sparkles, X } from 'lucide-react';
 import type { AiRow } from '../../../server/admin';
 import { toast } from '../../../scripts/toast';
-import { ago, api, bump, fail, full, plural, useConfirm } from './kit';
+import { ago, plural } from '../../../lib/text';
+import { api, bump, fail, full, useConfirm } from './kit';
+import { calm } from '../calm';
 
 export interface AdminAiProps {
   items: AiRow[];
@@ -37,8 +39,8 @@ const same = (a: Draft, b: Draft) =>
   a.explanation === b.explanation &&
   a.options.join('\u0000') === b.options.join('\u0000');
 
-export default function AdminAiQueue({ items: initial, status, now }: AdminAiProps) {
-  const reduce = useReducedMotion();
+function AdminAiQueue({ items: initial, status, now }: AdminAiProps) {
+  const reduce = useReducedMotionConfig();
   const [items, setItems] = useState(initial);
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -326,7 +328,7 @@ function Editor({
   picked?: { on: boolean; toggle: () => void };
   onDone: () => void;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const [saved, setSaved] = useState(() => draftOf(m));
   const [d, setD] = useState(() => draftOf(m));
   const [busy, setBusy] = useState(false);
@@ -540,3 +542,5 @@ function Editor({
     </>
   );
 }
+
+export default calm(AdminAiQueue);

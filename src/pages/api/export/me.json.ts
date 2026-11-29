@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { download, myData, myDataFile } from '../../../server/exports';
+import { download } from '../../../server/http';
+import { myData, myDataFile } from '../../../server/exports';
 
 export const GET: APIRoute = ({ locals }) =>
   download(

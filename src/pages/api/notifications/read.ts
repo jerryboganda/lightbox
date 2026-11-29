@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { markRead, unreadCount } from '../../../server/class';
-import { fail, intId, readBody } from '../../../server/personal';
+import { fail, intId, readBody } from '../../../server/http';
 
 // { all: true } or { ids: number[] } → { unread }
 export const POST: APIRoute = async ({ request, locals }) => {

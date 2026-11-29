@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { deleteComment, denied, hideComment, isAdmin, reply, unhideComment } from '../../../../server/admin';
-import { intId, readBody } from '../../../../server/personal';
+import { deleteComment, denied, hideComment, isAdmin, unhideComment } from '../../../../server/admin';
+import { reply, intId, readBody } from '../../../../server/http';
 
 // { action: 'hide', reason } | { action: 'unhide' }
 export const POST: APIRoute = async ({ request, locals, params }) => {

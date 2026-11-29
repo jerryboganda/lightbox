@@ -1,0 +1,36 @@
+---
+// What the status colours mean, on tap (a title tooltip never shows on a phone).
+import Icon from './Icon.astro';
+import { LABELS } from '../lib/data';
+const id = `key-${Math.random().toString(36).slice(2, 7)}`;
+---
+
+<button type="button" class="chip" popovertarget={id} data-no-print>
+  <Icon name="Info" size={13} />
+  Status key
+</button>
+<div id={id} popover class="legend panel" aria-labelledby={`${id}-h`}>
+  <h2 id={`${id}-h`} class="text-sm font-medium">
+    What the colours mean
+  </h2>
+  <dl class="mt-3 grid gap-2.5 text-sm">
+    {Object.entries(LABELS).map(([k, l]) => (
+      <div class="flex items-baseline gap-3">
+        <dt class="w-28 shrink-0">
+          <span class={`badge s-${k}`}>{l.text}</span>
+        </dt>
+        <dd class="text-muted">{l.hint}</dd>
+      </div>
+    ))}
+  </dl>
+</div>
+
+<style>
+  .legend {
+    margin: auto; /* the CSS reset removes the browser's centring of popovers */
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 1rem 1.1rem;
+    color: var(--ink);
+    background: var(--raised);
+  }
+</style>

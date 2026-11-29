@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { votePoll } from '../../../../server/class';
-import { fail, intId, readBody } from '../../../../server/personal';
+import { fail, intId, readBody } from '../../../../server/http';
 
 // { choice } casts or changes your vote while the poll is open.
 export const POST: APIRoute = async ({ params, request, locals }) => {

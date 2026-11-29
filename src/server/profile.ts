@@ -1,5 +1,6 @@
 import { db, now } from './db';
-import { daysUntil, getGoals, setGoals, type Goals } from './analytics';
+import { daysUntil } from '../lib/time';
+import { getGoals, setGoals, type Goals } from './analytics';
 import { SYSTEMS, systemOrder } from '../lib/data';
 
 // First-login setup and study preferences. Goals (exam date, daily targets) stay in `goals`; this adds the
@@ -16,6 +17,14 @@ export interface Prefs {
   freezes?: number;
   freezeUsed?: string[];
   freezeEarned?: number;
+  display?: Display;
+}
+/** Reading settings that follow the account; `at` is when they were last changed. */
+export interface Display {
+  theme: 'system' | 'light' | 'dark';
+  fs: number;
+  view: 'quiet' | 'detailed';
+  at: number;
 }
 export const MINUTES = { min: 10, max: 240 };
 export const RETENTION = { min: 0.8, max: 0.97, default: 0.9 };
@@ -115,6 +124,25 @@ export function setPrefs(uid: number, patch: Partial<Prefs>) {
   const p = getProfile(uid);
   upsert(uid, { ...p, prefs: { ...p.prefs, ...patch } }, p.onboarded);
   return getProfile(uid).prefs;
+}
+
+/** Saves the reading settings unless the account already has a newer change. Returns an error for bad input. */
+export function setDisplay(uid: number, v: unknown): string | null {
+  const d = (v && typeof v === 'object' ? v : {}) as Partial<Display>;
+  const { theme, fs, view, at } = d;
+  if (
+    !['system', 'light', 'dark'].includes(theme as string) ||
+    !['quiet', 'detailed'].includes(view as string) ||
+    !Number.isInteger(fs) ||
+    fs! < 90 ||
+    fs! > 120 ||
+    !Number.isFinite(at)
+  )
+    return 'Those display settings are not valid.';
+  const when = Math.min(at!, Date.now()); // a device with a fast clock must not outrank later changes
+  if (when >= (getProfile(uid).prefs.display?.at ?? 0))
+    setPrefs(uid, { display: { theme: theme!, fs: fs!, view: view!, at: when } });
+  return null;
 }
 
 /** Systems ordered weakest first by self-rating (unrated systems sit in the middle at 3). */

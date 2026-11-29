@@ -1,6 +1,6 @@
 ---
 import { health } from '../../server/log';
-import { ago } from '../../server/personal';
+import { ago } from '../../lib/text';
 
 const h = health();
 const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;

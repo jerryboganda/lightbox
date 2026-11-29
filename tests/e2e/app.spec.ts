@@ -57,6 +57,11 @@ test('theme toggle switches light and dark', async ({ page }) => {
   await page.getByRole('button', { name: 'Change theme' }).click();
   await page.getByRole('button', { name: 'Change theme' }).click();
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).not.toBe(before);
+  // Back to following the system, saved to the account so later tests start there.
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/account/prefs') && r.ok()),
+    page.getByRole('button', { name: 'Change theme' }).click(),
+  ]);
 });
 
 for (const scheme of ['light', 'dark'] as const)

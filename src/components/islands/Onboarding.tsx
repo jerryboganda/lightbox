@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Clock3, Gauge, LoaderCircle } from 'lucide-react';
+import { daysUntil } from '../../lib/time';
 
 interface Props {
   systems: [string, string][];
@@ -44,7 +45,7 @@ export default function Onboarding({ systems, initial, again }: Props) {
   };
   if (hidden) return null;
 
-  const days = examDate ? Math.round((Date.parse(examDate + 'T00:00:00+05:00') - Date.now()) / 86_400_000) : null;
+  const days = daysUntil(examDate || null);
   const title = [
     'When is your exam?',
     'How long can you study on a normal day?',

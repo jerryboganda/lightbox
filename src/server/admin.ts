@@ -1,9 +1,13 @@
 import { audit, db, now } from './db';
 import { notify } from './notify';
 import { createUser, resetPassword, validUsername, type Role, type SessionUser } from './auth';
-import { DAY, dayKey, dayStart, mcqTopics } from './analytics';
-import { intId, itemInfo, text } from './personal';
-import { factById, images, mcqs, shortFile, SYSTEMS, topicBySlug, topics } from '../lib/data';
+import { DAY, dayKey, dayStart, sqlDayKey } from '../lib/time';
+import { mcqTopics } from './analytics';
+import { intId, download } from './http';
+import { itemInfo } from './personal';
+import { text, clip, cleanName } from '../lib/text';
+import { factById, images, mcqById, shortFile, SYSTEMS, topicBySlug, topics } from '../lib/data';
+import { safePath } from '../lib/safe-path';
 
 // Admin console: overview, accounts, moderation, polls, AI review, audit and exports. Every mutation audits.
 type Row = Record<string, any>;
@@ -13,7 +17,6 @@ const one = (sql: string, ...a: unknown[]) => (db.prepare(sql).get(...a) as { n:
 const pick = <T extends readonly string[]>(list: T, v: unknown) =>
   list.includes(v as string) ? (v as T[number]) : null;
 const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 const parse = <T>(s: unknown, fallback: T): T => {
   try {
     return JSON.parse(String(s)) ?? fallback;
@@ -21,19 +24,12 @@ const parse = <T>(s: unknown, fallback: T): T => {
     return fallback;
   }
 };
-const mcqById = new Map(mcqs.map((m) => [m.qid, m]));
 const imageByFile = new Map(images.map((i) => [i.file, i]));
 
 export const isAdmin = (u: SessionUser | null | undefined): u is SessionUser => u?.role === 'admin';
 export const denied = () => Response.json({ error: 'Admins only.' }, { status: 403 });
-export const reply = (r: Row, ok = 200) =>
-  Response.json(r, { status: 'error' in r ? (r.status ?? 400) : ok, headers: { 'cache-control': 'no-store' } });
-/** Internal page paths only: no scheme, no protocol-relative or backslash tricks. */
-export const safePath = (p: unknown) =>
-  typeof p === 'string' && p.length <= 300 && /^\/(?:[^/\\\s][^\s\\]*)?$/.test(p) ? p : null;
 
 // ---- overview ----
-const DAYSQL = (col: string) => `strftime('%Y-%m-%d', (${col} + 18000000) / 1000, 'unixepoch')`; // Pakistan day
 export function overview() {
   const t = now(),
     t0 = dayStart(t),
@@ -54,7 +50,7 @@ export function overview() {
   const per = (table: string, col: string) =>
     new Map(
       (
-        db.prepare(`SELECT ${DAYSQL(col)} d, COUNT(*) n FROM ${table} WHERE ${col} >= ? GROUP BY d`).all(from) as {
+        db.prepare(`SELECT ${sqlDayKey(col)} d, COUNT(*) n FROM ${table} WHERE ${col} >= ? GROUP BY d`).all(from) as {
           d: string;
           n: number;
         }[]
@@ -112,13 +108,6 @@ export function listUsers(ids?: number[]): UserRow[] {
     .all(...(ids ? [dayKey(now()), JSON.stringify(ids)] : [dayKey(now())])) as UserRow[];
 }
 
-const cleanName = (v: unknown) =>
-  typeof v === 'string'
-    ? v
-        .replace(/[\u0000-\u001f\u007f]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-    : '';
 function checkNew(username: unknown, name: unknown): { error: string } | { username: string; name: string } {
   const u = typeof username === 'string' ? username.trim().toLowerCase() : '';
   if (!validUsername(u))
@@ -1299,12 +1288,6 @@ export function usersCsv() {
   return '﻿' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-export const download = (body: string, name: string, type: string) =>
-  new Response(body, {
-    headers: {
-      'content-type': type,
-      'content-disposition': `attachment; filename="lightbox-${name}-${dayKey(now())}.${type.includes('csv') ? 'csv' : 'json'}"`,
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
-  });
+/** A dated admin export, e.g. lightbox-users-2026-01-31.csv. */
+export const exportFile = (body: string, name: string, type: string) =>
+  download(body, `lightbox-${name}-${dayKey(now())}.${type.includes('csv') ? 'csv' : 'json'}`, type);

@@ -3,6 +3,9 @@ import { useId, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, ChevronDown, WandSparkles, X } from 'lucide-react';
 import { AiState, AiText, Thinking, quotaText, type CiteInfo, type Quota } from './AiText';
+import type { AiCode } from '../../server/ai';
+import { plural } from '../../lib/text';
+import { calm } from './calm';
 
 export interface AiGenerateProps {
   topicSlug?: string;
@@ -20,7 +23,7 @@ interface Item {
 type Phase = 'form' | 'busy' | 'done' | 'error';
 const COUNTS = [1, 2, 3, 4, 5];
 
-export default function AiGenerate({ topicSlug, factIds, compact }: AiGenerateProps) {
+function AiGenerate({ topicSlug, factIds, compact }: AiGenerateProps) {
   const dlg = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const ac = useRef<AbortController | null>(null);
@@ -30,7 +33,8 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
   const [phase, setPhase] = useState<Phase>('form');
   const [items, setItems] = useState<Item[]>([]);
   const [dropped, setDropped] = useState(0);
-  const [err, setErr] = useState<{ status?: number; error?: string }>({});
+  const [err, setErr] = useState<{ status?: number; error?: string; code?: AiCode }>({});
+  const [since, setSince] = useState<number>();
 
   const open = () => {
     setPhase('form');
@@ -43,6 +47,7 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
   const close = () => dlg.current?.close();
   const submit = async () => {
     setPhase('busy');
+    setSince(Date.now());
     setErr({});
     const c = (ac.current = new AbortController());
     try {
@@ -54,7 +59,7 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
       });
       const j = await r.json().catch(() => null);
       if (!r.ok) {
-        setErr({ status: r.status, error: j?.error });
+        setErr({ status: r.status, error: j?.error, code: j?.code });
         setPhase('error');
         return;
       }
@@ -71,7 +76,6 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
     }
   };
   const off = st?.enabled === false;
-  const plural = (k: number) => (k === 1 ? '' : 's');
 
   return (
     <>
@@ -149,7 +153,7 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
           )}
           {phase === 'busy' && (
             <div className="grid gap-3">
-              <Thinking label={`Writing ${n} question${plural(n)} from verified facts…`} />
+              <Thinking label={`Writing ${plural(n, 'question')} from verified facts…`} since={since} />
               {COUNTS.slice(0, Math.min(n, 3)).map((k) => (
                 <div key={k} className="ai-q ai-scan grid gap-2 p-3.5" aria-hidden="true">
                   <span className="skeleton block h-3.5 w-11/12" />
@@ -183,8 +187,8 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
                 <div>
                   <p className="font-medium">Sent to admins for review</p>
                   <p className="mt-0.5 text-sm text-muted">
-                    {items.length} question{plural(items.length)} wait in the admin queue. You will get a notification
-                    when {items.length === 1 ? 'it is' : 'they are'} reviewed.
+                    {plural(items.length, 'question')} {items.length === 1 ? 'waits' : 'wait'} in the admin queue. You
+                    will get a notification when {items.length === 1 ? 'it is' : 'they are'} reviewed.
                     {dropped > 0 && ` ${dropped} failed the checks and ${dropped === 1 ? 'was' : 'were'} dropped.`}
                   </p>
                 </div>
@@ -221,7 +225,7 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
               </ul>
             </>
           )}
-          {phase === 'error' && <AiState status={err.status} error={err.error} />}
+          {phase === 'error' && <AiState status={err.status} error={err.error} code={err.code} />}
         </div>
 
         <div className="df">
@@ -242,7 +246,12 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
               <button type="button" className="btn btn-ghost ml-auto" onClick={close}>
                 Cancel
               </button>
-              <button type="button" className="btn btn-primary" onClick={submit} disabled={phase === 'busy' || off}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={submit}
+                disabled={phase === 'busy' || off || (phase === 'error' && err.code === 'cap')}
+              >
                 <WandSparkles size={16} aria-hidden="true" />
                 {phase === 'busy' ? 'Writing…' : phase === 'error' ? 'Try again' : `Generate ${n}`}
               </button>
@@ -253,3 +262,5 @@ export default function AiGenerate({ topicSlug, factIds, compact }: AiGeneratePr
     </>
   );
 }
+
+export default calm(AiGenerate);

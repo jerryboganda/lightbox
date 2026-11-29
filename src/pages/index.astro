@@ -15,11 +15,12 @@ import { mistakeCounts } from '../server/mistakes';
 import { pacing } from '../server/pacing';
 import { challengeStatus, examHref, recent } from '../server/exams';
 import { feed, unvotedPolls } from '../server/class';
+import { hourOfDay } from '../lib/time';
 
 const user = Astro.locals.user!;
 const d = dashboard(user.id);
 const welcome = Astro.url.searchParams.get('welcome');
-const hour = (new Date().getUTCHours() + 5) % 24;
+const hour = hourOfDay();
 const greet =
   hour < 5 ? 'Late night study' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 const first = user.displayName.split(/\s+/)[0];

@@ -2,7 +2,7 @@
 import Icon from '../../components/Icon.astro';
 import ChartCard from '../../components/charts/ChartCard.astro';
 import { overview, recentAudit } from '../../server/admin';
-import { ago } from '../../server/personal';
+import { ago } from '../../lib/text';
 
 const { kpi, days } = overview();
 const log = recentAudit(6);

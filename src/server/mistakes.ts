@@ -1,6 +1,7 @@
 import { db, now } from './db';
-import { DAY, dayStart } from './analytics';
+import { DAY, dayStart } from '../lib/time';
 import { mcqs } from '../lib/data';
+import { isPlayable } from '../lib/quiz';
 
 // The mistake bank: every wrong (or right-but-guessed) keyed MCQ comes back on a spaced schedule. Answering it right
 // when it is due moves it up a step; after the last step it is cleared. A miss starts it again from step 0.
@@ -14,7 +15,7 @@ export interface Mistake {
   due: number;
   createdAt: number;
 }
-const playable = new Set(mcqs.filter((m) => m.key && Object.keys(m.options).length >= 2).map((m) => m.qid));
+const playable = new Set(mcqs.filter((m) => m.key && isPlayable(m)).map((m) => m.qid));
 const dueAt = (t: number, step: number) => dayStart(t) + STEPS[Math.min(step, STEPS.length - 1)] * DAY;
 
 export function trackMistake(uid: number, qid: string, choice: string, correct: 0 | 1, guessed = false, t = now()) {

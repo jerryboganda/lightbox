@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { denied, isAdmin, reply, reviewAiMcqs } from '../../../../server/admin';
-import { readBody } from '../../../../server/personal';
+import { denied, isAdmin, reviewAiMcqs } from '../../../../server/admin';
+import { reply, readBody } from '../../../../server/http';
 
 // { ids: number[], decision: 'approve' | 'reject', reason? }. Each creator gets one notification for the batch.
 export const POST: APIRoute = async ({ request, locals }) => {

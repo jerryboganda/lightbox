@@ -1,5 +1,6 @@
 // The AI tutor: saved chats, streamed answers grounded on Lightbox facts with citation chips. Page: /tutor (client:load).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ago } from '../../lib/text';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUp,
@@ -25,9 +26,11 @@ import { toast } from '../../scripts/toast';
 import { reduced } from '../../scripts/motion';
 import { takeAsk } from '../../lib/askAi';
 import type { Grounded } from '../../lib/grounding';
+import type { AiCode, Status } from '../../server/ai';
 import {
   AiState,
   AiText,
+  CutOff,
   Grounding,
   Thinking,
   Thumbs,
@@ -37,6 +40,7 @@ import {
   type CiteInfo,
   type Quota,
 } from './AiText';
+import { calm } from './calm';
 
 export interface TopicRef {
   slug: string;
@@ -79,6 +83,10 @@ interface Msg {
   phase?: 'wait' | 'stream' | 'error';
   error?: string;
   status?: number;
+  code?: AiCode;
+  since?: number;
+  waiting?: Status;
+  cut?: boolean;
 }
 
 const MAX = 2000;
@@ -98,16 +106,6 @@ const FOLLOW = [
   { q: 'Give me a memory hook for the key points above.', label: 'Memory hook', Icon: Lightbulb },
   { q: 'What are the key differentials and how do I tell them apart?', label: 'Key differentials', Icon: ListChecks },
 ];
-const ago = (t: number) => {
-  const s = (Date.now() - t) / 1000;
-  return s < 60
-    ? 'just now'
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86_400
-        ? `${Math.round(s / 3600)} h ago`
-        : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-};
 const plain = (s: string) => s.replace(/\*\*/g, '');
 let seq = 0;
 
@@ -294,7 +292,8 @@ function Message({
 }: {
   m: Msg;
   last: boolean;
-  onRetry: () => void;
+  /** Answers the last question again (or for the first time); absent while busy or with AI off. */
+  onRetry?: () => void;
   onAsk?: (q: string) => void;
 }) {
   const shown = useReveal(m.content, !!m.fresh);
@@ -320,6 +319,12 @@ function Message({
       >
         <h3 className="sr-only">You</h3>
         <p className="tc-bubble">{m.content}</p>
+        {last && onRetry && (
+          <button type="button" className="ai-chip is-act mt-2" onClick={onRetry}>
+            <Sparkles size={13} aria-hidden="true" />
+            Answer this
+          </button>
+        )}
       </motion.li>
     );
   }
@@ -340,14 +345,15 @@ function Message({
           <span className="ai-note">AI · from Lightbox facts</span>
         </h3>
         <div className="mt-1.5" aria-busy={live || revealing}>
-          {m.phase === 'wait' && <Thinking label="Searching your notes…" />}
+          {m.phase === 'wait' && <Thinking label="Searching your notes…" since={m.since} waiting={m.waiting} />}
           {m.content && <AiText text={shown} cites={live ? null : m.cites} caret={live || revealing} />}
           {m.phase === 'error' && (
             <div className={m.content ? 'mt-3' : ''}>
-              <AiState status={m.status} error={m.error} onRetry={last ? onRetry : undefined} />
+              <AiState status={m.status} error={m.error} code={m.code} onRetry={last ? onRetry : undefined} />
             </div>
           )}
         </div>
+        {!revealing && <CutOff cut={m.cut} onAgain={last ? onRetry : undefined} />}
         {!live && !revealing && m.phase !== 'error' && m.content && (
           <div className="tc-foot">
             {m.stopped ? (
@@ -368,7 +374,7 @@ function Message({
                   <Copy size={14} aria-hidden="true" />
                 )}
               </button>
-              {last && (
+              {last && onRetry && (
                 <button type="button" className="tc-ib" onClick={onRetry} aria-label="Answer again">
                   <RotateCcw size={14} aria-hidden="true" />
                 </button>
@@ -376,7 +382,7 @@ function Message({
             </span>
           </div>
         )}
-        {last && onAsk && !live && !revealing && m.phase !== 'error' && !m.stopped && m.content && (
+        {last && onAsk && !live && !revealing && m.phase !== 'error' && !m.stopped && !m.cut && m.content && (
           <NextSteps ids={(m.cites ?? []).map((c) => c.id)} onAsk={onAsk} />
         )}
       </div>
@@ -384,7 +390,7 @@ function Message({
   );
 }
 
-export default function TutorChat(p: TutorChatProps) {
+function TutorChat(p: TutorChatProps) {
   const [chats, setChats] = useState(p.chats);
   const [active, setActive] = useState(p.active);
   const [msgs, setMsgs] = useState<Msg[]>(p.messages.map(toMsg));
@@ -461,9 +467,10 @@ export default function TutorChat(p: TutorChatProps) {
       setText('');
       setMsgs((l) => [...l, { key: `u${++seq}`, role: 'user', content: q, cites: null, fresh: true }]);
     } else setMsgs((l) => (l[l.length - 1]?.role === 'assistant' ? l.slice(0, -1) : l));
+    const since = Date.now();
     setMsgs((l) => [
       ...l,
-      { key: `a${++seq}`, role: 'assistant', content: '', cites: null, fresh: true, phase: 'wait' },
+      { key: `a${++seq}`, role: 'assistant', content: '', cites: null, fresh: true, phase: 'wait', since },
     ]);
     setSay('Tutor is answering.');
     const c = (ac.current = new AbortController());
@@ -476,6 +483,7 @@ export default function TutorChat(p: TutorChatProps) {
         patchLast((m) => ({ ...m, content: got, phase: 'stream' }));
       },
       c.signal,
+      (waiting) => patchLast((m) => ({ ...m, waiting })),
     );
     if (r.aborted) {
       patchLast((m) =>
@@ -485,7 +493,7 @@ export default function TutorChat(p: TutorChatProps) {
       );
       setSay('Stopped.');
     } else if (r.error) {
-      patchLast((m) => ({ ...m, phase: 'error', error: r.error, status: r.status }));
+      patchLast((m) => ({ ...m, phase: 'error', error: r.error, status: r.status, code: r.code }));
       setSay(r.error);
     } else {
       patchLast((m) => ({
@@ -494,6 +502,7 @@ export default function TutorChat(p: TutorChatProps) {
         cites: r.done?.cites ?? [],
         id: r.done?.id,
         grounded: r.done?.grounded,
+        cut: r.done?.cut,
       }));
       if (r.done?.quota) setQuota(r.done.quota);
       setSay(`Tutor: ${plain(got)}`);
@@ -649,7 +658,7 @@ export default function TutorChat(p: TutorChatProps) {
                 key={m.key}
                 m={m}
                 last={i === msgs.length - 1}
-                onRetry={() => ask(null)}
+                onRetry={p.enabled && !busy ? () => ask(null) : undefined}
                 onAsk={p.enabled && !busy ? (q) => ask(q) : undefined}
               />
             ))}
@@ -809,3 +818,5 @@ export default function TutorChat(p: TutorChatProps) {
     </div>
   );
 }
+
+export default calm(TutorChat);

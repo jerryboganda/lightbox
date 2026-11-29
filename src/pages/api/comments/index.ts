@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { postComment, thread, threadItem } from '../../../server/class';
-import { fail, readBody } from '../../../server/personal';
+import { fail, readBody } from '../../../server/http';
 
 // ?type=&id= → the whole thread for that item, oldest first.
 export const GET: APIRoute = ({ locals, url }) => {
