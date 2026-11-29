@@ -1,0 +1,22 @@
+---
+import App from '../../layouts/App.astro';
+import RecallPlayer from '../../components/islands/RecallPlayer';
+import { recallItems } from '../../server/recall';
+import '../../styles/practice.css';
+
+const items = recallItems(Astro.locals.user!.id);
+const q = Astro.url.searchParams.get('q');
+const start = Astro.url.searchParams.get('set') === 'due' && !q ? 'due' : 'all';
+const due = items.filter((x) => x.due).length;
+---
+
+<App title="Recall questions" crumbs={[{ label: 'Practice', href: '/practice' }]}>
+  <header class="reveal mx-auto mb-5 max-w-3xl" style="--i:0">
+    <h1 class="text-2xl font-medium">Recall questions</h1>
+    <p class="mt-1 text-muted">
+      {items.length} past-paper questions printed without options. Answer in your head, reveal the paper's answer line
+      and the facts, then grade yourself.{due > 0 && ` ${due} ${due === 1 ? 'is' : 'are'} due again.`}
+    </p>
+  </header>
+  <RecallPlayer client:load items={items} start={start} q={q} />
+</App>

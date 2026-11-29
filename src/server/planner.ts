@@ -5,6 +5,7 @@ import { dayKey, daysUntil } from '../lib/time';
 import { factSystem, getGoals, SHORT, weakOnly } from './analytics';
 import { mine, pool } from './exams';
 import { dueMistakes } from './mistakes';
+import { recallDue } from './recall';
 import { byConfidence, getProfile } from './profile';
 import { srsQueue } from './progress';
 
@@ -130,6 +131,21 @@ export function plan(uid: number, minutes: number): Plan {
         title: `Retry ${n} past mistake${n === 1 ? '' : 's'}`,
         href: '/practice/mcq?set=mistakes',
         detail: 'Questions you missed, back on a 1-3-7-21 day schedule. Get them right to clear them.',
+      });
+  }
+  // 2b. recall questions missed before, back on the same schedule
+  const rdue = recallDue(uid);
+  if (rdue.length && left > 0) {
+    const n = Math.min(rdue.length, m >= 60 ? 8 : 5);
+    const t = take(Math.ceil(n / RATE.mistake));
+    if (t)
+      steps.push({
+        id: 'recall',
+        kind: 'mistakes',
+        minutes: t,
+        title: `Recall ${n} question${n === 1 ? '' : 's'} you missed`,
+        href: '/practice/recall?set=due',
+        detail: 'Past-paper questions without options: answer, reveal the paper, grade yourself.',
       });
   }
   // 3. new cards, from the focus system first

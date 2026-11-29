@@ -406,6 +406,7 @@ describe('class polls and insights', () => {
     const m = mcqs.find(
       (x) =>
         x.key &&
+        x.verdict !== 'DISPUTED' &&
         Object.keys(x.options).length >= 2 &&
         !db.prepare('SELECT 1 FROM mcq_attempts WHERE qid = ?').get(x.qid),
     )!;

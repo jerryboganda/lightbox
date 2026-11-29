@@ -126,3 +126,23 @@ describe('answer queue', () => {
     expect(s.getItem('lb-answers-9')).toBeNull();
   });
 });
+
+describe('disputed keys', () => {
+  it('are not scored, do not join the mistake bank and do not count in an exam total', async () => {
+    const { recordAttempt } = await import('../../src/server/progress');
+    const { finish } = await import('../../src/server/exams');
+    const uid = await user('disputed-a');
+    const r = recordAttempt(uid, 'FEB2025-Q14', 'C');
+    expect(r).toMatchObject({ correct: null, key: 'D' });
+    expect(db.prepare('SELECT 1 FROM mistakes WHERE user_id = ? AND qid = ?').get(uid, 'FEB2025-Q14')).toBeUndefined();
+    const id = createExam(
+      uid,
+      build({ mode: 'exam', perQuestion: 60, count: 200, filters: { papers: ['FEB2025'] } }),
+    ) as number;
+    const scorable = itemsOf(own(uid, id)!).filter((i) => {
+      const p = pool.find((x) => x.qid === i.q)!;
+      return p.keyed && !p.disputed;
+    }).length;
+    expect(finish(uid, id)!.total).toBe(scorable);
+  });
+});

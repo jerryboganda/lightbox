@@ -2,8 +2,9 @@ import { createEmptyCard, fsrs, Rating, State, type Card as FCard, type FSRS, ty
 import { db, now } from './db';
 import { cardByFact, cards, facts, mcqById } from '../lib/data';
 import { daysUntil, DAY, dayKey, dayStart } from '../lib/time';
-import { factTopics, getGoals, topicFacts } from './analytics';
+import { factTopics, getGoals, questionTopics, topicFacts } from './analytics';
 import { trackMistake } from './mistakes';
+import { isContested } from '../lib/quiz';
 import { DEFAULT_NEW, pacing } from './pacing';
 import { retentionFor } from './profile';
 import { activeDays, liveStreak, STUDY_WINDOW } from './streaks';
@@ -202,14 +203,15 @@ export function recordAttempt(
 ) {
   const m = mcqById.get(qid);
   if (!m || !Object.hasOwn(m.options, choice)) return null;
-  const correct = m.key ? (m.key === choice ? 1 : 0) : null;
+  // A disputed key is not a fair mark: the answer is kept, but it is not scored and never a mistake.
+  const correct = m.key && !isContested(m.verdict) ? (m.key === choice ? 1 : 0) : null;
   const t = ms === null || !Number.isFinite(ms) ? null : Math.max(0, Math.min(DAY, Math.round(ms)));
   const conf = confidence && CONFIDENCE.includes(confidence) ? confidence : null;
   db.prepare(
     'INSERT INTO mcq_attempts (user_id, qid, choice, correct, created_at, ms, source, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(userId, qid, choice, correct, now(), t, source, conf);
   if (correct !== null) trackMistake(userId, qid, choice, correct as 0 | 1, conf === 'guess');
-  return { correct, key: m.key };
+  return { correct, key: m.key, topics: questionTopics(qid) };
 }
 
 export type FactState = 'unseen' | 'learning' | 'strong' | 'lapsed';

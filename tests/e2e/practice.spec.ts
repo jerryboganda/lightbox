@@ -54,7 +54,7 @@ test('builder counts matches live and starts a practice quiz with instant feedba
   await expect(live).toContainText('31');
   await page.getByRole('button', { name: /^IMM Aug 2025/ }).click();
   await page.getByRole('button', { name: /^Has a key/ }).click();
-  await expect(live).toContainText('39');
+  await expect(live).toContainText('35'); // disputed keys are their own set
   await noHorizontalScroll(page);
   await page.getByRole('button', { name: /^Start practice/ }).click();
   await expect(page).toHaveURL(/\/practice\/exam\/\d+$/);
@@ -110,6 +110,7 @@ test('an exam submits itself when the clock runs out', async ({ page }) => {
   await page.clock.install();
   await page.goto(`/practice/exam/${id}`);
   await expect(page.getByText('Question 1 of 5')).toBeVisible();
+  await hydrated(page, 'ExamPlayer'); // the clock starts when the island mounts
   await page.clock.fastForward('01:02');
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible();
   await expect(page.getByText(/^Unanswered/).first()).toBeVisible();

@@ -1,6 +1,7 @@
 import { default_w, forgetting_curve, State } from 'ts-fsrs';
 import { db, now } from './db';
 import { cardByFact, cards, facts, mcqs, SYSTEMS, systemOrder, topicBySlug, topics } from '../lib/data';
+import { questionFacts } from './qlinks';
 import { activeDays, freezeOf, frozenDays, peekStreak, STUDY_WINDOW } from './streaks';
 import { pageKey } from '../lib/page-key';
 import { plural } from '../lib/text';
@@ -112,9 +113,21 @@ for (const f of facts) {
   const k = pageKey(f.file, f.unit);
   for (const s of factTopics.get(f.id) ?? []) (pageTopics.get(k) ?? pageTopics.set(k, new Set()).get(k)!).add(s);
 }
-// A wrong MCQ points at the topics whose facts come from the same paper page.
-export const mcqTopics = new Map(mcqs.map((m) => [m.qid, [...(pageTopics.get(pageKey(m.file, m.unit)) ?? [])]]));
+// A wrong MCQ points at the topics of the facts it is about (src/server/qlinks.ts), else its whole paper page.
+export const mcqTopics = new Map(
+  mcqs.map((m) => {
+    const linked = [...new Set(questionFacts(m.qid).flatMap((f) => factTopics.get(f.id) ?? []))];
+    return [m.qid, linked.length ? linked : [...(pageTopics.get(pageKey(m.file, m.unit)) ?? [])]];
+  }),
+);
 export const factSystem = new Map(facts.map((f) => [f.id, f.system]));
+/** The topics a question tests, as links (feedback after an answer). */
+export const questionTopics = (qid: string) =>
+  (mcqTopics.get(qid) ?? [])
+    .map((s) => topicBySlug.get(s))
+    .filter((t) => !!t)
+    .slice(0, 3)
+    .map((t) => ({ slug: t.slug, title: t.title, href: `/study/${t.system}/${t.slug}` }));
 
 export const SHORT: Record<string, string> = {
   neuro: 'Neuro',

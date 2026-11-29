@@ -4,10 +4,10 @@ import Icon from '../../../components/Icon.astro';
 import ScoreRing from '../../../components/ScoreRing.astro';
 import ExamPlayer, { type Ans } from '../../../components/islands/ExamPlayer';
 import Thread from '../../../components/islands/Thread';
+import Feedback from '../../../components/islands/Feedback';
 import { answersOf, configOf, deadlineOf, itemsOf, load, playerItems, results } from '../../../server/exams';
 import { SYSTEMS } from '../../../lib/data';
 import { clock, dur, PAPERS, verdictBadge, when } from '../../../lib/quiz';
-import { host, urls } from '../../../lib/text';
 import '../../../styles/practice.css';
 
 const e = load(Astro.locals.user!.id, Number(Astro.params.id));
@@ -253,8 +253,7 @@ const filters = r
                       : !m.key && l === m.myAnswer
                         ? 'model'
                         : 'idle';
-              const links = urls(m.evidence),
-                vb = verdictBadge(m.verdict, m.key);
+              const vb = verdictBadge(m.verdict, m.key);
               return (
                 <li class="panel ritem p-4 sm:p-5" data-tags={tags} id={`q${x.n}`}>
                   <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -282,7 +281,7 @@ const filters = r
                       <> · No key in the source</>
                     )}
                   </p>
-                  <details class="rdet mt-3">
+                  <details class="rdet mt-3" open={x.correct === 0}>
                     <summary class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-accent">
                       <Icon name="ChevronRight" size={15} class="rchev" />
                       Options and evidence
@@ -298,57 +297,14 @@ const filters = r
                         </div>
                       ))}
                     </div>
-                    <div class="mt-3 space-y-2.5 rounded-xl border border-line bg-sunk p-4 text-sm">
-                      {x.disputed && (
-                        <p class="flex gap-2 text-ink">
-                          <Icon name="CircleAlert" size={16} class="mt-0.5 shrink-0 text-bad" />
-                          <span>
-                            Disputed. {m.key ? `The paper says ${m.key}` : 'The paper gives no usable key'}
-                            {m.myAnswer ? `; answered blind, Lightbox chose ${m.myAnswer}` : ''}. Both positions are
-                            kept.
-                          </span>
-                        </p>
-                      )}
-                      {m.keyEvidence && (
-                        <p class="text-muted">
-                          <span class="text-faint">Answer line in the source: </span>
-                          {m.keyEvidence}
-                        </p>
-                      )}
-                      {!m.key && m.myAnswer && (
-                        <p class="text-muted">
-                          <span class="text-ink">Lightbox's blind answer, unverified: {m.myAnswer}</span>
-                          {m.confidence && ` (${m.confidence} confidence)`}. {m.reason}
-                        </p>
-                      )}
-                      {m.key && m.myAnswer && m.myAnswer !== m.key && !x.disputed && (
-                        <p class="text-muted">
-                          Answered blind, Lightbox chose {m.myAnswer}. {m.reason}
-                        </p>
-                      )}
-                      {m.note && <p class="text-muted">{m.note}</p>}
-                      {links.length > 0 && (
-                        <div class="flex flex-wrap gap-2">
-                          {links.map((u) => (
-                            <a href={u} target="_blank" rel="noopener noreferrer" class="chip">
-                              <Icon name="ExternalLink" size={13} />
-                              {host(u)}
-                            </a>
-                          ))}
-                        </div>
-                      )}
-                      {m.notBlind && <p class="text-xs text-muted">{m.notBlindReason}</p>}
-                      {!m.keyEvidence && !m.myAnswer && !m.note && !links.length && !m.notBlind && (
-                        <p class="text-muted">No further evidence recorded for this question.</p>
-                      )}
-                      <a
-                        href={`/practice/mcq?q=${m.qid}`}
-                        class="inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
-                      >
-                        Open in the MCQ bank
-                        <Icon name="ArrowUpRight" size={13} />
-                      </a>
-                    </div>
+                    <Feedback client:visible q={m} pick={x.choice} topics={x.topics} />
+                    <a
+                      href={`/practice/mcq?q=${m.qid}`}
+                      class="mt-2 inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
+                    >
+                      Open in the MCQ bank
+                      <Icon name="ArrowUpRight" size={13} />
+                    </a>
                     <div class="mt-3">
                       <Thread client:visible itemType="mcq" itemId={m.qid} compact />
                     </div>

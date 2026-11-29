@@ -6,6 +6,7 @@ export interface Save {
   flagged?: boolean;
   ms?: number;
   pos?: number;
+  confidence?: 'sure' | 'unsure' | 'guess' | null;
 }
 export type SaveState = 'saved' | 'saving' | 'offline';
 export interface QueueEvents {

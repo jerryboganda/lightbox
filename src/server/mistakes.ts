@@ -16,10 +16,12 @@ export interface Mistake {
   createdAt: number;
 }
 const playable = new Set(mcqs.filter((m) => m.key && isPlayable(m)).map((m) => m.qid));
+// Recall questions (no options, an answer line) share the schedule; they are listed by recall.ts, not here.
+const trackable = new Set([...playable, ...mcqs.filter((m) => m.keyEvidence && !isPlayable(m)).map((m) => m.qid)]);
 const dueAt = (t: number, step: number) => dayStart(t) + STEPS[Math.min(step, STEPS.length - 1)] * DAY;
 
 export function trackMistake(uid: number, qid: string, choice: string, correct: 0 | 1, guessed = false, t = now()) {
-  if (!playable.has(qid)) return;
+  if (!trackable.has(qid)) return;
   if (correct === 0 || guessed) {
     db.prepare(
       `INSERT INTO mistakes (user_id, qid, choice, reason, step, misses, due, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)

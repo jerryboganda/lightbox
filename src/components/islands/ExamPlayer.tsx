@@ -1,24 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleAlert,
-  CloudOff,
-  ExternalLink,
-  Flag,
-  Info,
-  LayoutGrid,
-  LoaderCircle,
-  Send,
-  Timer,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CloudOff, Flag, LayoutGrid, LoaderCircle, Send, Timer, X } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
-import { clock, PAPERS, verdictBadge } from '../../lib/quiz';
-import { host, urls } from '../../lib/text';
+import { clock, isContested, PAPERS } from '../../lib/quiz';
 import { toast } from '../../scripts/toast';
+import Feedback, { ConfidencePicker, type Confidence, type TopicLink } from './Feedback';
 import { answerQueue, type Save, type SaveState } from '../../scripts/answer-queue';
 import { calm } from './calm';
 
@@ -37,8 +23,9 @@ export type PlayerItem = {
   note?: string;
   notBlind?: boolean;
   notBlindReason?: string;
+  topics?: TopicLink[];
 };
-export type Ans = { choice: string | null; flagged: boolean; correct: number | null };
+export type Ans = { choice: string | null; flagged: boolean; correct: number | null; conf?: Confidence | null };
 interface Props {
   id: number;
   mode: 'quiz' | 'exam';
@@ -149,6 +136,7 @@ function ExamPlayer(p: Props) {
   const [dir, setDir] = useState(1);
   const [ans, setAns] = useState<Record<string, Ans>>(p.answers);
   const [pick, setPick] = useState<string | null>(null);
+  const [conf, setConf] = useState<Confidence | null>(null);
   const [err, setErr] = useState('');
   const [save, setSave] = useState<SaveState>('saved');
   const [submitting, setSubmitting] = useState(false);
@@ -230,6 +218,7 @@ function ExamPlayer(p: Props) {
       setDir(n > iRef.current ? 1 : -1);
       setI(n);
       setPick(null);
+      setConf(null);
       setErr('');
       sheet.current?.hidePopover?.();
     },
@@ -254,9 +243,9 @@ function ExamPlayer(p: Props) {
       setErr('Choose an option first.');
       return;
     }
-    const correct = q.key ? (pick === q.key ? 1 : 0) : null;
-    setAns((s) => ({ ...s, [q.qid]: { ...a, choice: pick, correct } }));
-    send({ item: q.qid, choice: pick, ms: spent() });
+    const correct = q.key && !isContested(q.verdict ?? '') ? (pick === q.key ? 1 : 0) : null;
+    setAns((s) => ({ ...s, [q.qid]: { ...a, choice: pick, correct, conf } }));
+    send({ item: q.qid, choice: pick, ms: spent(), confidence: conf });
     if (correct === 1) navigator.vibrate?.(12);
     else if (correct === 0) navigator.vibrate?.([20, 40, 20]);
   };
@@ -351,7 +340,6 @@ function ExamPlayer(p: Props) {
     return !s?.choice ? '' : practice && s.correct === 1 ? 'right' : practice && s.correct === 0 ? 'wrong' : 'done';
   };
   const cur = practice ? pick : a.choice;
-  const verdict = verdictBadge(q.verdict ?? '', q.key ?? '');
   const focusIdx = Math.max(
     0,
     q.options.findIndex(([l]) => l === cur),
@@ -554,75 +542,22 @@ function ExamPlayer(p: Props) {
               </p>
             )}
 
+            {practice && !checked && q.key && <ConfidencePicker id={q.qid} value={conf} onChange={setConf} />}
             <AnimatePresence>
               {checked && (
                 <motion.div
                   initial={{ opacity: 0, y: reduce ? 0 : 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, ease, delay: 0.05 }}
-                  className="mt-6 space-y-3 rounded-xl border border-line bg-sunk p-4 text-sm"
-                  role="status"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    {q.key ? (
-                      a.choice === q.key ? (
-                        <span className="font-medium text-ok">Correct.</span>
-                      ) : (
-                        <span className="font-medium text-bad">The key says {display(q.key)}.</span>
-                      )
-                    ) : (
-                      <span className="font-medium">No answer key in the source. Unscored.</span>
-                    )}
-                    {verdict && <span className={`badge ${verdict[0]}`}>{verdict[1]}</span>}
-                  </div>
-                  {q.verdict === 'DISPUTED' && (
-                    <p className="flex gap-2 rounded-lg bg-bad/10 px-3 py-2 text-ink">
-                      <CircleAlert size={16} className="mt-0.5 shrink-0 text-bad" />
-                      <span>
-                        The key is disputed.{' '}
-                        {q.key ? <>The paper says {display(q.key)}</> : 'The paper gives no usable key'}
-                        {q.myAnswer ? <>; answered blind, Lightbox chose {display(q.myAnswer)}</> : ''}. Weigh both
-                        sides below.
-                      </span>
-                    </p>
-                  )}
-                  {q.keyEvidence && (
-                    <p className="text-muted">
-                      <span className="text-faint">
-                        Answer line in the source{reordered ? ' (paper lettering)' : ''}:{' '}
-                      </span>
-                      {q.keyEvidence}
-                    </p>
-                  )}
-                  {!q.key && q.myAnswer && (
-                    <p className="text-muted">
-                      <span className="text-ink">Lightbox's blind answer, unverified: {display(q.myAnswer)}</span>
-                      {q.confidence && ` (${q.confidence} confidence)`}. {q.reason}
-                    </p>
-                  )}
-                  {q.key && q.myAnswer && q.myAnswer !== q.key && q.verdict !== 'DISPUTED' && (
-                    <p className="flex gap-2 text-muted">
-                      <CircleAlert size={16} className="mt-0.5 shrink-0 text-signal" />
-                      Answered blind, Lightbox chose {display(q.myAnswer)}. {q.reason}
-                    </p>
-                  )}
-                  {q.note && <p className="text-muted">{q.note}</p>}
-                  {urls(q.evidence ?? '').length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {urls(q.evidence ?? '').map((u) => (
-                        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="chip">
-                          <ExternalLink size={13} />
-                          {host(u)}
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  {q.notBlind && (
-                    <p className="flex gap-2 text-xs text-muted">
-                      <Info size={14} className="mt-0.5 shrink-0" />
-                      {q.notBlindReason}
-                    </p>
-                  )}
+                  <Feedback
+                    q={{ ...q, options: Object.fromEntries(q.options) }}
+                    pick={a.choice}
+                    conf={a.conf ?? null}
+                    letter={display}
+                    reordered={reordered}
+                    topics={q.topics}
+                  />
                 </motion.div>
               )}
             </AnimatePresence>

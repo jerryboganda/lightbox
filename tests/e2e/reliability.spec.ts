@@ -5,8 +5,10 @@ import fs from 'node:fs';
 const mcqs = JSON.parse(fs.readFileSync('src/data/mcqs.json', 'utf8')) as {
   qid: string;
   options: Record<string, string>;
+  keyEvidence: string;
 }[];
-const unplayable = mcqs.find((m) => Object.keys(m.options).length < 2)!.qid;
+// No options and no answer line: only its paper page can show it.
+const unplayable = mcqs.find((m) => Object.keys(m.options).length < 2 && !m.keyEvidence)!.qid;
 const openPalette = async (page: Page, isMobile: boolean) => {
   await page.waitForLoadState('networkidle');
   if (isMobile) await page.getByRole('button', { name: /Search/ }).click();

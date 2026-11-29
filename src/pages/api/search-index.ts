@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { mcqHref } from '../../lib/sources';
 import { facts, images, mcqs, topics } from '../../lib/data';
 import { factTopics, mcqTopics } from '../../server/analytics';
 import { clip } from '../../lib/text';
@@ -34,19 +35,21 @@ export const GET: APIRoute = () => {
         sys: tp.length ? systems(tp) : [f.system],
       };
     }),
-    // Only questions the player can show; the others have no options in the paper and are reached from their page.
-    ...mcqs.filter(isPlayable).map((m) => {
-      const tp = mcqTopics.get(m.qid) ?? [];
-      return {
-        id: m.qid,
-        type: 'mcq',
-        title: clip(m.stem, 120),
-        text: `${m.qid} · ${Object.values(m.options).join(' · ')}`,
-        href: `/practice/mcq?q=${m.qid}`,
-        tp,
-        sys: systems(tp),
-      };
-    }),
+    // Questions that can be practised: with options in the player, without them in recall mode.
+    ...mcqs
+      .filter((m) => isPlayable(m) || m.keyEvidence)
+      .map((m) => {
+        const tp = mcqTopics.get(m.qid) ?? [];
+        return {
+          id: m.qid,
+          type: 'mcq',
+          title: clip(m.stem, 120),
+          text: `${m.qid} · ${Object.values(m.options).join(' · ')}`,
+          href: mcqHref(m),
+          tp,
+          sys: systems(tp),
+        };
+      }),
     ...images.map((i) => ({
       id: `img:${i.file}`,
       type: 'image',

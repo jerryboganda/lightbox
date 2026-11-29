@@ -19,16 +19,16 @@ describe('search links', () => {
       } else if (d.type === 'fact') {
         expect(factById.has(d.id)).toBe(true);
         expect(d.href).toBe(`/facts/${d.id}`);
-      } else if (d.type === 'mcq') expect(d.href).toBe(`/practice/mcq?q=${d.id}`);
+      } else if (d.type === 'mcq') expect(d.href).toBe(mcqHref(mcqs.find((m) => m.qid === d.id)!));
       else expect(images.some((i) => d.href === `/atlas?img=${encodeURIComponent(i.file)}`)).toBe(true);
     }
   });
 
-  it('list only the questions the player can show', async () => {
+  it('list the questions that can be practised, with options or as recall', async () => {
     const found = (await index()).filter((d) => d.type === 'mcq').map((d) => d.id);
     expect(found.sort()).toEqual(
       mcqs
-        .filter(isPlayable)
+        .filter((m) => isPlayable(m) || m.keyEvidence)
         .map((m) => m.qid)
         .sort(),
     );
@@ -42,6 +42,10 @@ describe('question links', () => {
       const href = mcqHref(m);
       if (isPlayable(m)) {
         expect(href).toBe(`/practice/mcq?q=${m.qid}`);
+        continue;
+      }
+      if (m.keyEvidence) {
+        expect(href).toBe(`/practice/recall?q=${m.qid}`);
         continue;
       }
       const [, section, slug, unit] = href.split('/');

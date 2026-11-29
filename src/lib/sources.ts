@@ -42,9 +42,10 @@ export const sourceHref = (file: string, unit: number) =>
 
 // Questions name the pipeline's unit file, so their source file is found by page key.
 const fileByKey = new Map(fileOrder.map((f) => [fileKey(f), f]));
-/** Where a question can be seen: the player for the ones it can show, else the paper page the question was printed on. */
-export const mcqHref = (m: Pick<Mcq, 'qid' | 'file' | 'unit' | 'options'>) => {
+/** Where a question can be practised: the player when it has options, recall mode when it has an answer line, else the paper page. */
+export const mcqHref = (m: Pick<Mcq, 'qid' | 'file' | 'unit' | 'options' | 'keyEvidence'>) => {
   if (isPlayable(m)) return `/practice/mcq?q=${encodeURIComponent(m.qid)}`;
+  if (m.keyEvidence) return `/practice/recall?q=${encodeURIComponent(m.qid)}`; // no options: recall mode
   const file = fileByKey.get(fileKey(m.file));
   return (file && sourceHref(file, m.unit)) || '/practice/mcq';
 };

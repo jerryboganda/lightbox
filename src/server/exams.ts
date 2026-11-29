@@ -1,9 +1,19 @@
 import { randomInt } from 'node:crypto';
 import { db, now } from './db';
-import { recordAttempt } from './progress';
-import { mcqTopics } from './analytics';
+import { recordAttempt, type Confidence } from './progress';
+import { mcqTopics, questionTopics } from './analytics';
 import { facts, images, mcqs, shortFile, SYSTEMS, topicBySlug, type Fact, type Mcq } from '../lib/data';
-import { HISTORIES, isPlayable, matcher, PAPERS, STATUSES, type Filters, type Mine, type PoolItem } from '../lib/quiz';
+import {
+  HISTORIES,
+  isContested,
+  isPlayable,
+  matcher,
+  PAPERS,
+  STATUSES,
+  type Filters,
+  type Mine,
+  type PoolItem,
+} from '../lib/quiz';
 import { pageKey } from '../lib/page-key';
 import { DAY, dayKey, fromDayKey, weekStart } from '../lib/time';
 
@@ -76,8 +86,8 @@ export const pool: PoolItem[] = usable.map((m) => ({
   qid: m.qid,
   paper: m.paper,
   system: deriveSystem(m),
-  keyed: !!m.key,
-  disputed: m.verdict === 'DISPUTED',
+  keyed: !!m.key && !isContested(m.verdict), // a key that can be scored; disputed keys are their own set
+  disputed: isContested(m.verdict),
   notBlind: m.notBlind,
 }));
 const poolByQid = new Map(pool.map((p) => [p.qid, p]));
@@ -190,8 +200,9 @@ export function createExam(userId: number, b: Build): number | string {
   if (!list.length) return 'No questions match these filters.';
   const picked = (b.shuffle ? shuffled(list) : list).slice(0, b.count);
   // A timed exam always scores something.
-  if (b.mode === 'exam' && !picked.some((p) => p.keyed)) {
-    const keyed = list.find((p) => p.keyed);
+  const scorable = (p: PoolItem) => p.keyed && !p.disputed;
+  if (b.mode === 'exam' && !picked.some(scorable)) {
+    const keyed = list.find(scorable);
     if (!keyed)
       return 'None of these questions has an answer key, so an exam could not be scored. Practise them instead.';
     picked[picked.length - 1] = keyed;
@@ -373,6 +384,7 @@ export interface Save {
   flagged?: boolean;
   ms?: number;
   pos?: number;
+  confidence?: Confidence | null;
 }
 type SaveResult =
   | { ok: true; correct?: number | null; key?: string; done?: true }
@@ -418,7 +430,7 @@ function save(userId: number, examId: number, s: Save): SaveResult {
       if (e.mode === 'quiz') {
         if (choice) return { error: 'You already checked this question.', status: 409 };
         if (s.choice === null) return { error: 'Choose an option first.', status: 400 };
-        feedback = recordAttempt(userId, m.qid, s.choice, ms, 'quiz')!;
+        feedback = recordAttempt(userId, m.qid, s.choice, ms, 'quiz', s.confidence ?? null)!;
         correct = feedback.correct;
       }
       choice = s.choice;
@@ -465,7 +477,7 @@ function finishRow(e: ExamRow): ExamRow {
         const m = mcqByQid.get(q),
           a = ans.get(q);
         if (!m) continue;
-        if (m.key) total++;
+        if (m.key && !isContested(m.verdict)) total++;
         if (!a?.choice) continue;
         if (fresh.mode === 'exam') {
           const r = recordAttempt(fresh.user_id, q, a.choice, a.ms, 'exam');
@@ -529,6 +541,7 @@ export function playerItems(e: ExamRow) {
           note: m.note,
           notBlind: m.notBlind,
           notBlindReason: m.notBlindReason,
+          topics: questionTopics(m.qid),
         }
       : base;
   });
@@ -540,7 +553,8 @@ export function results(e: ExamRow) {
     const m = mcqByQid.get(q)!,
       a = ans.get(q),
       p = poolByQid.get(q)!;
-    const correct = a?.choice && m.key ? (a.choice === m.key ? 1 : 0) : null;
+    const scored = !!m.key && !isContested(m.verdict); // a disputed key is shown, not scored
+    const correct = a?.choice && scored ? (a.choice === m.key ? 1 : 0) : null;
     return {
       n: n + 1,
       m,
@@ -549,8 +563,9 @@ export function results(e: ExamRow) {
       correct,
       flagged: !!a?.flagged,
       ms: a?.ms ?? 0,
-      keyed: !!m.key,
-      disputed: m.verdict === 'DISPUTED',
+      keyed: scored,
+      disputed: isContested(m.verdict),
+      topics: questionTopics(q),
     };
   });
   const answered = rows.filter((r) => r.choice).length;

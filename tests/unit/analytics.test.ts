@@ -155,7 +155,7 @@ describe('analytics', () => {
 
   it('tracks weekly keyed accuracy and needs 10 answers before it counts', () => {
     const u = c,
-      keyed = mcqs.filter((m) => m.key).slice(0, 10);
+      keyed = mcqs.filter((m) => m.key && m.verdict !== 'DISPUTED').slice(0, 10); // disputed keys are not scored
     for (const m of keyed.slice(0, 9)) recordAttempt(u, m.qid, m.key);
     expect(analytics(u).readiness.parts.find((p) => p.key === 'accuracy')!.value).toBeNull();
     const wrong = Object.keys(keyed[9].options).find((k) => k !== keyed[9].key)!;

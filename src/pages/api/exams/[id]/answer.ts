@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { saveAnswer, type Save } from '../../../../server/exams';
+import { CONFIDENCE } from '../../../../server/progress';
 
 export const POST: APIRoute = async ({ params, request, locals }) => {
   const id = Number(params.id);
@@ -11,6 +12,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   if (typeof b.flagged === 'boolean') s.flagged = b.flagged;
   if (typeof b.ms === 'number' && Number.isFinite(b.ms)) s.ms = b.ms;
   if (Number.isInteger(b.pos)) s.pos = b.pos;
+  if (CONFIDENCE.includes(b.confidence)) s.confidence = b.confidence;
   const r = saveAnswer(locals.user!.id, id, s);
   return 'error' in r ? Response.json(r, { status: r.status }) : Response.json(r);
 };

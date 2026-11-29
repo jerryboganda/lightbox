@@ -1,26 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleAlert,
-  ExternalLink,
-  Info,
-  RotateCcw,
-  Shuffle,
-  ThumbsUp,
-  X,
-} from 'lucide-react';
-import { host, urls } from '../../lib/text';
-import { isPlayable, PAPERS, verdictBadge, isContested } from '../../lib/quiz';
+import { ArrowLeft, ArrowRight, Check, RotateCcw, Shuffle, ThumbsUp, X } from 'lucide-react';
+import { isPlayable, PAPERS, isContested } from '../../lib/quiz';
 import { fetchJson } from '../../lib/fetch-json';
-import AiMistake from './AiMistake';
 import LoadError from './LoadError';
 import Thread from './Thread';
 import Poll from './Poll';
 import { calm } from './calm';
 import SetEnd from './SetEnd';
+import Feedback, { ConfidencePicker, type TopicLink } from './Feedback';
 import { toast } from '../../scripts/toast';
 
 type Mcq = {
@@ -43,11 +31,6 @@ type Mcq = {
 };
 type Attempt = { qid: string; choice: string; correct: number | null };
 type Conf = 'sure' | 'unsure' | 'guess';
-const CONF: [Conf, string][] = [
-  ['sure', 'Sure'],
-  ['unsure', 'Unsure'],
-  ['guess', 'Guess'],
-];
 const SETS = [
   ['all', 'All'],
   ['keyed', 'With answer key'],
@@ -71,6 +54,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
   // Mistakes due when the page opened; a snapshot so answering one does not pull it out from under the student.
   const [due, setDue] = useState<string[]>([]);
   const [unsaved, setUnsaved] = useState(false); // the last answer did not reach the server
+  const [topics, setTopics] = useState<TopicLink[]>([]); // what the checked question tests
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [paper, setPaper] = useState('all');
   const [set, setSet] = useState<string>('keyed');
@@ -172,6 +156,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
     }
     setChecked(true);
     setUnsaved(false);
+    setTopics([]);
     const r = await fetch('/api/mcq/attempt', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -186,6 +171,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       .catch(() => null);
     if (r && 'correct' in r) {
       setHist((h) => new Map(h).set(m.qid, { qid: m.qid, choice: pick, correct: r.correct }));
+      setTopics(r.topics ?? []);
       if (r.correct === 1) navigator.vibrate?.(12);
       else if (r.correct === 0) navigator.vibrate?.([20, 40, 20]);
     } else setUnsaved(true);
@@ -254,7 +240,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
         <div className="mt-2 flex flex-wrap justify-center gap-2">
           {gone.href && (
             <a href={gone.href} className="btn btn-sm btn-primary">
-              Open its paper page
+              {gone.href.startsWith('/practice/recall') ? 'Practise it in recall mode' : 'Open its paper page'}
             </a>
           )}
           <button type="button" className="btn btn-sm" onClick={browse}>
@@ -272,7 +258,6 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       </div>
     );
   const answered = list.filter((x) => hist.has(x.qid)).length;
-  const vb = m && verdictBadge(m.verdict, m.key);
   const optionState = (l: string) => {
     if (!checked) return pick === l ? 'picked' : '';
     if (m.key && l === m.key) return 'right';
@@ -410,25 +395,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                 {err}
               </p>
             )}
-            {!checked && m.key && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted">
-                <span id={`conf-${m.qid}`}>How sure are you?</span>
-                <div className="seg !h-8 text-xs" role="radiogroup" aria-labelledby={`conf-${m.qid}`}>
-                  {CONF.map(([v, l]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="radio"
-                      aria-checked={conf === v}
-                      onClick={() => setConf((c) => (c === v ? null : v))}
-                    >
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-faint">Optional. Guesses come back even when right.</span>
-              </div>
-            )}
+            {!checked && m.key && <ConfidencePicker id={m.qid} value={conf} onChange={setConf} />}
 
             <AnimatePresence>
               {checked && (
@@ -436,92 +403,27 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1], delay: 0.05 }}
-                  className="mt-6 space-y-3 rounded-xl border border-line bg-sunk p-4 text-sm"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    {m.key ? (
-                      pick === m.key ? (
-                        <span className="font-medium text-ok">Correct.</span>
-                      ) : (
-                        <span className="font-medium text-bad">The key says {m.key}.</span>
-                      )
-                    ) : (
-                      <span className="font-medium">No answer key in the source.</span>
-                    )}
-                    {vb && <span className={`badge ${vb[0]}`}>{vb[1]}</span>}
-                  </div>
-                  {!m.key && m.myAnswer && (
-                    <p className="text-muted">
-                      <span className="text-ink">Lightbox's blind answer: {m.myAnswer}</span>
-                      {m.confidence && ` (${m.confidence} confidence)`}. {m.reason}
-                    </p>
-                  )}
-                  {m.key && m.myAnswer && m.myAnswer !== m.key && (
-                    <p className="flex gap-2 text-muted">
-                      <CircleAlert size={16} className="mt-0.5 shrink-0 text-signal" />
-                      Answered blind, Lightbox chose {m.myAnswer}. {m.reason}
-                    </p>
-                  )}
-                  {m.note && <p className="text-muted">{m.note}</p>}
-                  {urls(m.evidence).length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {urls(m.evidence).map((u) => (
-                        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="chip">
-                          <ExternalLink size={13} />
-                          {host(u)}
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  {m.notBlind && (
-                    <p className="flex gap-2 text-xs text-faint">
-                      <Info size={14} className="mt-0.5 shrink-0" />
-                      {m.notBlindReason}
-                    </p>
-                  )}
-                  {m.key && pick && pick !== m.key && Object.hasOwn(m.options, m.key) && (
-                    <AiMistake
-                      key={`${m.qid}-${pick}`}
-                      qid={m.qid}
-                      choice={pick}
-                      keyLetter={m.key}
-                      contested={isContested(m.verdict)}
-                    />
-                  )}
-                  {unsaved && (
-                    <p className="flex flex-wrap items-center gap-2 text-xs text-bad" role="alert">
-                      This answer was not saved, so it is not in your history or mistakes.
-                      <button type="button" className="btn btn-sm" onClick={check}>
-                        Save again
+                  <Feedback
+                    q={m}
+                    pick={pick}
+                    conf={conf}
+                    topics={topics}
+                    saved={unsaved ? 'failed' : 'ok'}
+                    onSaveAgain={check}
+                  >
+                    {set === 'mistakes' && pick === m.key && !dismissed.has(m.qid) && (
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => dismiss(m.qid)}>
+                        <ThumbsUp size={14} />
+                        I've got this, stop showing it
                       </button>
-                    </p>
-                  )}
-                  {m.key && pick && pick !== m.key && !unsaved && (
-                    <p className="text-xs text-faint">
-                      Added to your mistakes. It comes back tomorrow, then after 3, 7 and 21 days.
-                    </p>
-                  )}
-                  {m.key && pick === m.key && conf === 'guess' && (
-                    <p className="text-xs text-signal">
-                      Right, but a guess. It joins your mistakes so it comes back until you know it.
-                    </p>
-                  )}
-                  {m.key && pick && pick !== m.key && conf === 'sure' && (
-                    <p className="text-xs text-signal">
-                      You were sure. Confident errors stick, so read the explanation closely.
-                    </p>
-                  )}
-                  {set === 'mistakes' && pick === m.key && !dismissed.has(m.qid) && (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => dismiss(m.qid)}>
-                      <ThumbsUp size={14} />
-                      I've got this, stop showing it
-                    </button>
-                  )}
-                  {dismissed.has(m.qid) && <p className="text-xs text-ok">Removed from your mistakes.</p>}
+                    )}
+                    {dismissed.has(m.qid) && <p className="text-xs text-ok">Removed from your mistakes.</p>}
+                  </Feedback>
                 </motion.div>
               )}
             </AnimatePresence>
-            {checked && (m.verdict === 'DISPUTED' || !m.key) && Object.keys(m.options).length >= 2 && (
+            {checked && (isContested(m.verdict) || !m.key) && Object.keys(m.options).length >= 2 && (
               <div className="mt-3">
                 <p className="mb-1.5 text-xs text-muted">
                   The key here is {m.key ? 'disputed' : 'missing'}. Tell the class which answer you'd pick:
