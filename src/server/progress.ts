@@ -140,22 +140,53 @@ export function srsReview(userId: number, factId: string, rating: Grade, reviewe
     const at = new Date(Math.min(Math.max(reviewedAt, now() - 7 * DAY), now())); // offline syncs may be days late; older stamps would only fake streaks
     const prev = row ? revive(row.card) : createEmptyCard(at);
     const { card } = schedulerFor(retentionFor(userId)).next(prev, at, rating);
+    const leeched = card.lapses >= LEECH && prev.lapses < LEECH;
     db.prepare(
       `INSERT INTO srs_cards (user_id, fact_id, card, due, introduced) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (user_id, fact_id) DO UPDATE SET card = excluded.card, due = excluded.due`,
     ).run(userId, factId, JSON.stringify(card), card.due.getTime(), at.getTime());
-    db.prepare('INSERT INTO srs_log (user_id, fact_id, rating, reviewed_at, client_id) VALUES (?, ?, ?, ?, ?)').run(
-      userId,
-      factId,
-      rating,
-      at.getTime(),
-      clientId || null,
-    );
-    if (card.lapses >= LEECH && prev.lapses < LEECH)
+    db.prepare(
+      'INSERT INTO srs_log (user_id, fact_id, rating, reviewed_at, client_id, prev, leeched) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(userId, factId, rating, at.getTime(), clientId || null, row?.card ?? null, leeched ? 1 : 0);
+    if (leeched)
       // just became a leech: it joins the weak spots (planner, Fix-it)
       db.prepare(
         "INSERT OR IGNORE INTO marks (user_id, item_type, item_id, kind, created_at) VALUES (?, ?, ?, 'weak', ?)",
       ).run(userId, n ? 'card' : 'fact', factId, now());
+    return true;
+  })();
+}
+
+/**
+ * Takes back a rating: the card returns to how it was (or leaves the deck if it was new) and the review is forgotten.
+ * Only the latest review of a card can be undone. An id the server never saw is already undone, so that is true too.
+ */
+export function srsUndo(userId: number, clientId: string) {
+  return db.transaction(() => {
+    const log = db
+      .prepare('SELECT id, user_id, fact_id, prev, leeched FROM srs_log WHERE client_id = ?')
+      .get(clientId) as
+      { id: number; user_id: number; fact_id: string; prev: string | null; leeched: number } | undefined;
+    if (!log) return true;
+    if (log.user_id !== userId) return false;
+    const latest = db
+      .prepare('SELECT MAX(id) id FROM srs_log WHERE user_id = ? AND fact_id = ?')
+      .get(userId, log.fact_id) as { id: number };
+    if (latest.id !== log.id) return false;
+    if (log.prev === null)
+      db.prepare('DELETE FROM srs_cards WHERE user_id = ? AND fact_id = ?').run(userId, log.fact_id);
+    else
+      db.prepare('UPDATE srs_cards SET card = ?, due = ? WHERE user_id = ? AND fact_id = ?').run(
+        log.prev,
+        revive(log.prev).due.getTime(),
+        userId,
+        log.fact_id,
+      );
+    if (log.leeched)
+      db.prepare(
+        "DELETE FROM marks WHERE user_id = ? AND item_id = ? AND kind = 'weak' AND item_type IN ('fact','card')",
+      ).run(userId, log.fact_id);
+    db.prepare('DELETE FROM srs_log WHERE id = ?').run(log.id);
     return true;
   })();
 }

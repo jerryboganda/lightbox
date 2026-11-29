@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/re
 import { createEmptyCard, fsrs, Rating, type Card as FCard, type FSRS, type Grade } from 'ts-fsrs';
 import {
   ArrowLeft,
+  ArrowRight,
   CloudOff,
   ExternalLink,
   Flag,
@@ -31,7 +32,9 @@ type Anki = {
   evidence: string;
   own?: { factId: string | null; path: string | null };
 };
-type Item = { factId: string; card: FCard; isNew: boolean; topic?: string };
+type Item = { factId: string; card: FCard; isNew: boolean; topic?: string; again?: string };
+/** A rating given this session, so Back can take it back. */
+type Rated = { item: Item; clientId: string; rating: Grade };
 const makeScheduler = (r = 0.9) => fsrs({ request_retention: r, enable_fuzz: false });
 const RATINGS: [Grade, string, string, string][] = [
   [Rating.Again, 'Again', '1', 'bad'],
@@ -82,6 +85,8 @@ function Flashcards({ uid }: { uid: number }) {
     ],
   );
   const startedAt = useRef(Date.now());
+  const rated = useRef<Rated[]>([]);
+  const [canBack, setCanBack] = useState(false);
 
   const load = useCallback(async () => {
     setQueue(null);
@@ -202,12 +207,10 @@ function Flashcards({ uid }: { uid: number }) {
       if (!cur || !flipped) return;
       const now = new Date();
       const next = scheduler.current.next(cur.card, now, g).card;
-      await store.add({
-        factId: cur.factId,
-        rating: g,
-        reviewedAt: now.getTime(),
-        clientId: crypto.randomUUID(),
-      });
+      const clientId = crypto.randomUUID();
+      await store.add({ factId: cur.factId, rating: g, reviewedAt: now.getTime(), clientId });
+      rated.current.push({ item: cur, clientId, rating: g });
+      setCanBack(true);
       store.reviewed(cur.factId, { ...next }).catch(() => {});
       navigator.vibrate?.(8);
       setDone((d) => ({ n: d.n + 1, again: d.again + (g === Rating.Again ? 1 : 0) }));
@@ -217,13 +220,37 @@ function Flashcards({ uid }: { uid: number }) {
       setQueue((q) => {
         const rest = q!.slice(1);
         if (next.due.getTime() - now.getTime() < 15 * 60_000)
-          rest.splice(Math.min(rest.length, g === Rating.Again ? 3 : 6), 0, { ...cur, card: next, isNew: false });
+          rest.splice(Math.min(rest.length, g === Rating.Again ? 3 : 6), 0, {
+            ...cur,
+            card: next,
+            isNew: false,
+            again: clientId,
+          });
         return rest;
       });
       store.flush().then(setPending);
     },
     [cur, flipped, x, store],
   );
+
+  // Back: the last card returns, answer showing, and its rating is taken back so it can be rated again.
+  const goBack = useCallback(() => {
+    const last = rated.current.pop();
+    setCanBack(rated.current.length > 0);
+    if (!last) return;
+    store.undo(last.clientId).then(() => store.pending().then((p) => setPending(p.length)));
+    store.reviewed(last.item.factId, { ...last.item.card }).catch(() => {});
+    setDone((d) => ({ n: Math.max(0, d.n - 1), again: d.again - (last.rating === Rating.Again ? 1 : 0) }));
+    setQueue((q) => [last.item, ...(q ?? []).filter((it) => it.again !== last.clientId)]);
+    x.set(0);
+    setFlipped(true);
+  }, [store, x]);
+  // Skip: the card waits at the end of this session, unrated.
+  const skip = useCallback(() => {
+    setQueue((q) => (q && q.length > 1 ? [...q.slice(1), q[0]] : q));
+    x.set(0);
+    setFlipped(false);
+  }, [x]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -244,10 +271,12 @@ function Flashcards({ uid }: { uid: number }) {
       }
       const r = RATINGS.find(([, , k]) => k === e.key);
       if (r && flipped) rate(r[0]);
+      else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'z') goBack();
+      else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 's') skip();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flipped, rate]);
+  }, [flipped, rate, goBack, skip]);
 
   if (failed) return <LoadError what="your flashcards" onRetry={load} />;
 
@@ -332,6 +361,12 @@ function Flashcards({ uid }: { uid: number }) {
             <a href="/practice/mcq" className="btn">
               Practise MCQs
             </a>
+          )}
+          {canBack && (
+            <button className="btn btn-ghost" onClick={goBack} title="Back to the last card and take back its rating">
+              <ArrowLeft size={15} />
+              Back
+            </button>
           )}
           <button className="btn btn-ghost" onClick={load}>
             <RotateCcw size={15} />
@@ -549,7 +584,31 @@ function Flashcards({ uid }: { uid: number }) {
           </button>
         ))}
       </div>
-      <p className="mt-3 text-center text-xs text-faint sm:hidden">Swipe right for Good, left for Again.</p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={goBack}
+          disabled={!canBack}
+          title="Back to the last card and take back its rating (← or Z)"
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back
+          <span className="kbd max-sm:hidden">←</span>
+        </button>
+        <p className="text-center text-xs text-faint sm:hidden">Swipe right for Good, left for Again.</p>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={skip}
+          disabled={queue.length < 2}
+          title="Skip for now; it comes back at the end of this session (→ or S)"
+        >
+          Skip
+          <span className="kbd max-sm:hidden">→</span>
+          <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

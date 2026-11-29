@@ -149,3 +149,18 @@ test('only a page that is opened counts as a visit', async ({ page, isMobile }) 
   await page.goto('/');
   await expect(recent().first()).toBeVisible();
 });
+
+test('flashcards can go back to re-rate a card, and skip one for later', async ({ page }) => {
+  await page.goto('/practice/cards?only=new&limit=3');
+  const front = () => page.locator('.face:not(.back) p').last().textContent();
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  const first = await front();
+  await page.getByRole('button', { name: /^Easy/ }).click();
+  await expect(page.getByText(/^1 \//)).toBeVisible();
+  await page.getByRole('button', { name: /^Back/ }).click();
+  await expect(page.getByText(/^0 \//)).toBeVisible();
+  await expect.poll(front).toBe(first);
+  await expect(page.getByRole('button', { name: /^Good/ })).toBeEnabled(); // answer showing, ready to re-rate
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(front).not.toBe(first);
+});

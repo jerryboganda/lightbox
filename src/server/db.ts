@@ -373,6 +373,10 @@ const MIGRATIONS = [
    );
    ALTER TABLE exams ADD COLUMN challenge TEXT;
    CREATE INDEX exams_challenge ON exams(challenge, finished_at);`,
+  // v8: undo a flashcard rating. Each review keeps the card as it was before (null: the card was new) and whether it
+  // made the card a leech, so the automatic weak mark can be taken back too.
+  `ALTER TABLE srs_log ADD COLUMN prev TEXT;
+   ALTER TABLE srs_log ADD COLUMN leeched INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function open() {

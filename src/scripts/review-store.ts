@@ -36,9 +36,34 @@ export const postReviews = (batch: Review[]) =>
     body: JSON.stringify(batch),
   });
 
-export function reviewStore(uid: number, kv: KV = { get, set, update, del }, post = postReviews) {
+export const postUndo = (clientId: string) =>
+  fetch('/api/srs/undo', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientId }),
+  });
+
+export function reviewStore(
+  uid: number,
+  kv: KV = { get, set, update, del },
+  post = postReviews,
+  undoOnServer: (clientId: string) => Promise<Response> = postUndo,
+) {
   const outbox = `lb-srs-outbox:${uid}`,
-    session = `lb-srs-session:${uid}`;
+    session = `lb-srs-session:${uid}`,
+    undos = `lb-srs-undo:${uid}`;
+  /** Undoes waiting to reach the server, oldest first. A refused undo (409) is dropped: the review stays. */
+  const sendUndos = async () => {
+    for (const id of (await kv.get<string[]>(undos)) ?? []) {
+      try {
+        const r = await undoOnServer(id);
+        if (r.status >= 500 || r.status === 401) return;
+      } catch {
+        return; // offline
+      }
+      await kv.update<string[]>(undos, (l = []) => l.filter((x) => x !== id));
+    }
+  };
   const pending = async () => (await kv.get<Review[]>(outbox)) ?? [];
   const adopt = async () => {
     const old = await kv.get<Review[]>(SHARED);
@@ -48,6 +73,7 @@ export function reviewStore(uid: number, kv: KV = { get, set, update, del }, pos
   };
   const send = async () => {
     await adopt();
+    await sendUndos();
     for (;;) {
       const batch = (await pending()).slice(0, CHUNK);
       if (!batch.length) return 0;
@@ -62,12 +88,20 @@ export function reviewStore(uid: number, kv: KV = { get, set, update, del }, pos
       await kv.update<Review[]>(outbox, (box = []) => box.filter((x) => !acked.has(x.clientId)));
       if (!batch.some((x) => acked.has(x.clientId))) break;
     }
+    await sendUndos(); // an undo of a review sent in this pass
     return (await pending()).length;
   };
   let sending = Promise.resolve(0);
   return {
     pending,
     add: (r: Review) => kv.update<Review[]>(outbox, (box = []) => [...box, r]),
+    /** Takes back a review: dropped here if it never left the device, else undone on the server (now or later). */
+    async undo(clientId: string) {
+      await kv.update<Review[]>(outbox, (box = []) => box.filter((x) => x.clientId !== clientId));
+      // A flush already under way may be sending it; queue the undo behind it either way.
+      await kv.update<string[]>(undos, (l = []) => (l.includes(clientId) ? l : [...l, clientId]));
+      await (sending = sending.then(send, send));
+    },
     /** Sends what waits, a chunk at a time, removing only reviews the server acknowledges. Returns how many remain. */
     flush: () => (sending = sending.then(send, send)), // one at a time; each pass sees everything added before it
     save: (s: SavedSession) => kv.set(session, s),
