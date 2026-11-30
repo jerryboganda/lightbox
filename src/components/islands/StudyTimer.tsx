@@ -20,7 +20,7 @@ interface T {
   dock: 'pill' | 'dot';
 }
 interface Today {
-  goals: { cards: number; mcqs: number; minutes: number; examDate: string | null };
+  goals: { cards: number; mcqs: number; minutes: number; examDate: string | null; auto?: boolean };
   done: { cards: number; mcqs: number; minutes: number };
   examDays: number | null;
 }
@@ -167,7 +167,7 @@ function Ring({ size, sw, p, className = '' }: { size: number; sw: number; p: nu
 const GOALS = [
   { key: 'cards', label: 'Cards', unit: '', c: 'var(--ok)', max: 500 },
   { key: 'mcqs', label: 'MCQs', unit: '', c: 'var(--signal)', max: 500 },
-  { key: 'minutes', label: 'Focus', unit: 'm', c: 'var(--accent)', max: 720 },
+  { key: 'minutes', label: 'Study', unit: 'm', c: 'var(--accent)', max: 720 },
 ] as const;
 
 export default function StudyTimer() {
@@ -359,6 +359,7 @@ export default function StudyTimer() {
           mcqs: num('mcqs'),
           minutes: num('minutes'),
           examDate: String(f.get('examDate') || '') || null,
+          auto: f.get('auto') === 'on',
         }),
       });
       const d = await r.json();
@@ -578,7 +579,7 @@ export default function StudyTimer() {
             <form className="tm-form" onSubmit={saveGoals}>
               {GOALS.map((g) => (
                 <label key={g.key}>
-                  <span>{g.key === 'minutes' ? 'Focus minutes' : g.key === 'mcqs' ? 'MCQs' : 'Cards'} per day</span>
+                  <span>{g.key === 'minutes' ? 'Study minutes' : g.key === 'mcqs' ? 'MCQs' : 'Cards'} per day</span>
                   <input
                     className="field num"
                     name={g.key}
@@ -592,6 +593,10 @@ export default function StudyTimer() {
                   />
                 </label>
               ))}
+              <label className="tm-wide flex items-center gap-2">
+                <input type="checkbox" name="auto" defaultChecked={!!today.goals.auto} />
+                <span>Set from today’s plan (the numbers above apply when this is off)</span>
+              </label>
               <label className="tm-wide">
                 <span>Exam date (optional)</span>
                 <input

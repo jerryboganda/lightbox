@@ -11,9 +11,12 @@ import { byConfidence, getProfile } from './profile';
 import { srsQueue } from './progress';
 
 // "What should I do today?": turns a time budget into an ordered list of steps that each open a ready session.
-// Pure reads; sessions (quiz, TOACS) are created only when the student presses Start on a step.
-export const BUDGETS = [15, 30, 60] as const;
-const RATE = { review: 7, fresh: 3, mcq: 1, mistake: 1.2 }; // items per minute
+// The day's plan is kept (table plans) and each step ticks itself off from real work; sessions (quiz, TOACS) are
+// created only when the student presses Start on a step.
+export const BUDGETS = [15, 30, 60, 90] as const;
+export const MINUTES = { min: 10, max: 240 } as const;
+const RATE = { review: 7, fresh: 3, mcq: 1, mistake: 1.2 }; // items per minute until there is enough history
+const clampMinutes = (m: number) => Math.max(MINUTES.min, Math.min(MINUTES.max, Math.round(m) || 30));
 
 export type Start = { type: 'exam'; body: Record<string, unknown> } | { type: 'toacs'; fields: Record<string, string> };
 export interface Step {
@@ -24,13 +27,58 @@ export interface Step {
   minutes: number;
   href?: string;
   start?: Start;
+  /** How many cards or questions the step asks for, and which questions when they are known. */
+  n?: number;
+  ids?: string[];
+  /** Filled on read: how many are done since the plan was made, and whether the step is finished. */
+  done?: number;
+  complete?: boolean;
+  /** Finished under an earlier plan today (the budget changed). */
+  carried?: boolean;
 }
+export type Pace = ReturnType<typeof pace>;
 export interface Plan {
   minutes: number;
   used: number;
   focus: { system: string; label: string; why: string } | null;
   examDays: number | null;
   steps: Step[];
+  pace?: { cards: number; mcqs: number; personal: boolean };
+  /** One sentence on what to do now and why. */
+  coach?: string;
+}
+
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+
+/** Items per minute from this student's own last 300 cards and answers; the defaults until 30 of each. */
+export function pace(uid: number) {
+  const cardMs = (
+    db.prepare('SELECT ms FROM srs_log WHERE user_id = ? AND ms > 0 ORDER BY reviewed_at DESC LIMIT 300').all(uid) as {
+      ms: number;
+    }[]
+  ).map((r) => r.ms);
+  const answerMs = (
+    db
+      .prepare(
+        `SELECT ms, t FROM (
+           SELECT ms, created_at t FROM mcq_attempts WHERE user_id = @uid AND ms > 0 AND source IN ('bank', 'recall', 'ai')
+           UNION ALL SELECT a.ms, a.answered_at FROM exam_answers a JOIN exams e ON e.id = a.exam_id
+             WHERE e.user_id = @uid AND a.ms > 0 AND e.mode != 'toacs')
+         ORDER BY t DESC LIMIT 300`,
+      )
+      .all({ uid }) as { ms: number }[]
+  ).map((r) => r.ms);
+  const review = cardMs.length >= 30 ? round1(clamp(60_000 / median(cardMs), 3, 15)) : RATE.review;
+  const mcq = answerMs.length >= 30 ? round1(clamp(60_000 / median(answerMs), 0.3, 3)) : RATE.mcq;
+  return {
+    review,
+    fresh: cardMs.length >= 30 ? round1(clamp(review * (RATE.fresh / RATE.review), 1, 6)) : RATE.fresh,
+    mcq,
+    mistake: round1(mcq * (RATE.mistake / RATE.mcq)),
+    personal: cardMs.length >= 30 || answerMs.length >= 30,
+  };
 }
 
 function pickFocus(uid: number, weak: ReturnType<typeof weakOnly>) {
@@ -86,7 +134,8 @@ function pickFocus(uid: number, weak: ReturnType<typeof weakOnly>) {
 }
 
 export function plan(uid: number, minutes: number): Plan {
-  const m = Math.max(10, Math.min(240, Math.round(minutes) || 30));
+  const m = clampMinutes(minutes);
+  const RATE = pace(uid);
   const goals = getGoals(uid),
     examDays = daysUntil(goals.examDate);
   const weak = weakOnly(uid);
@@ -111,6 +160,7 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'review',
         kind: 'review',
         minutes: t,
+        n,
         title: `Review ${n} due card${n === 1 ? '' : 's'}`,
         href: `/practice/cards?only=due&limit=${n}`,
         detail:
@@ -129,6 +179,8 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'mistakes',
         kind: 'mistakes',
         minutes: t,
+        n,
+        ids: mist.slice(0, n).map((x) => x.qid),
         title: `Retry ${n} past mistake${n === 1 ? '' : 's'}`,
         href: '/practice/mcq?set=mistakes',
         detail: 'Questions you missed, back on a 1-3-7-21 day schedule. Get them right to clear them.',
@@ -144,6 +196,8 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'recall',
         kind: 'mistakes',
         minutes: t,
+        n,
+        ids: rdue.slice(0, n),
         title: `Recall ${n} question${n === 1 ? '' : 's'} you missed`,
         href: '/practice/recall?set=due',
         detail: 'Past-paper questions without options: answer, reveal the paper, grade yourself.',
@@ -159,6 +213,8 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'ai',
         kind: 'mistakes',
         minutes: t,
+        n,
+        ids: adue.slice(0, n).map((id) => `AI-${id}`),
         title: `Retry ${n} AI question${n === 1 ? '' : 's'} you missed`,
         href: '/practice/ai',
         detail: 'Admin-approved AI questions, back on the 1-3-7-21 day schedule.',
@@ -174,6 +230,7 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'new',
         kind: 'new',
         minutes: t,
+        n,
         title: `Learn ${n} new ${short} card${n === 1 ? '' : 's'}`.replace('  ', ' '),
         href: `/practice/cards?only=new&limit=${n}${sys ? `&sys=${sys}` : ''}`,
         detail: focus ? `Focus: ${focus.label}, because ${focus.why}.` : 'Next cards in the deck.',
@@ -198,6 +255,7 @@ export function plan(uid: number, minutes: number): Plan {
         id: 'quiz',
         kind: 'quiz',
         minutes: t,
+        n,
         title: `Answer ${n} ${tr.label}`.replace('  ', ' '),
         detail: 'Keyed questions with instant feedback and the reason behind each key.',
         start: {
@@ -215,7 +273,7 @@ export function plan(uid: number, minutes: number): Plan {
       break;
     }
   }
-  // 5. one topic: Fix-it on the weakest, else one not opened yet in the focus system
+  // 5. one topic: Fix-it on the weakest, else a run of short notes not opened yet in the focus system
   if (left >= 4) {
     const visited = new Set(
       (db.prepare("SELECT ref FROM visits WHERE user_id = ? AND kind = 'topic'").all(uid) as { ref: string }[]).map(
@@ -223,7 +281,7 @@ export function plan(uid: number, minutes: number): Plan {
       ),
     );
     const w = weak[0];
-    const fresh = topics.find((t) => t.system === sys && !visited.has(`/study/${t.system}/${t.slug}`));
+    const unread = topics.filter((t) => t.system === sys && !visited.has(`/study/${t.system}/${t.slug}`));
     const recheck = fixRechecks(uid)[0];
     const pick = recheck
       ? {
@@ -237,16 +295,34 @@ export function plan(uid: number, minutes: number): Plan {
             title: `Fix: ${w.title}`,
             detail: `Weak spot: ${w.reason}. Key points, 10 cards, then 3 questions.`,
           }
-        : fresh
-          ? {
-              href: `/study/${fresh.system}/${fresh.slug}`,
-              title: `Read: ${fresh.title}`,
-              detail: 'Not opened yet. Try the quick check at the end.',
-            }
-          : null;
-    if (pick) {
-      const t = take(m >= 60 ? 10 : 6);
-      steps.push({ id: 'read', kind: 'read', minutes: t, title: pick.title, href: pick.href, detail: pick.detail });
+        : null;
+    const want = m >= 60 ? 10 : 6;
+    if (pick) steps.push({ id: 'read', kind: 'read', minutes: take(want), n: 1, ...pick });
+    else if (unread.length) {
+      // As many short notes as fit the reading time, each sized by its length (about 150 words a minute).
+      const run: { href: string; title: string; mins: number }[] = [];
+      let mins = 0;
+      for (const t of unread) {
+        const words = t.sections.reduce((n, s) => n + s.bullets.reduce((k, b) => k + b.text.split(/s+/).length, 0), 0);
+        const need = Math.max(1, Math.round(words / 150));
+        if (run.length && mins + need > want) break;
+        run.push({ href: `/study/${t.system}/${t.slug}`, title: t.title, mins: need });
+        mins += need;
+        if (run.length >= 5) break;
+      }
+      steps.push({
+        id: 'read',
+        kind: 'read',
+        minutes: take(Math.min(want, mins)),
+        n: run.length,
+        ids: run.map((r) => r.href),
+        href: run[0].href,
+        title: run.length > 1 ? `Read ${run.length} short ${short} notes`.replace('  ', ' ') : `Read: ${run[0].title}`,
+        detail:
+          run.length > 1
+            ? `Not opened yet: ${run.map((r) => r.title).join(', ')}.`
+            : 'Not opened yet. Try the quick check at the end.',
+      });
     }
   }
   // 6. image stations for longer sessions or when the exam is near
@@ -257,10 +333,149 @@ export function plan(uid: number, minutes: number): Plan {
       id: 'toacs',
       kind: 'toacs',
       minutes: t,
+      n,
       title: `${n} TOACS image stations`,
       detail: '60 seconds each, then self-grade against the caption.',
       start: { type: 'toacs', fields: { count: String(n), seconds: '60', group: '' } },
     });
   }
-  return { minutes: m, used: m - left, focus, examDays, steps };
+  return {
+    minutes: m,
+    used: m - left,
+    focus,
+    examDays,
+    steps,
+    pace: { cards: RATE.review, mcqs: RATE.mcq, personal: RATE.personal },
+  };
+}
+
+const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
+const inList = (ids: string[]) => ids.map(() => '?').join(',') || "''";
+
+/** How much of a step is done since `since`, from the cards, answers and visits themselves. */
+function progressOf(uid: number, s: Step, since: number): number {
+  const ids = s.ids ?? [];
+  switch (s.id) {
+    case 'review':
+      return count(
+        `SELECT COUNT(DISTINCT fact_id) n FROM srs_log WHERE user_id = ? AND reviewed_at >= ? AND prev IS NOT NULL
+           AND fact_id NOT IN (SELECT fact_id FROM srs_log WHERE user_id = ? AND reviewed_at >= ? AND prev IS NULL)`,
+        uid,
+        since,
+        uid,
+        since,
+      );
+    case 'new':
+      return count(
+        'SELECT COUNT(DISTINCT fact_id) n FROM srs_log WHERE user_id = ? AND reviewed_at >= ? AND prev IS NULL',
+        uid,
+        since,
+      );
+    case 'mistakes':
+    case 'recall':
+    case 'ai':
+      return count(
+        `SELECT COUNT(DISTINCT qid) n FROM mcq_attempts WHERE user_id = ? AND created_at >= ? AND qid IN (${inList(ids)})`,
+        uid,
+        since,
+        ...ids,
+      );
+    case 'quiz':
+    case 'toacs':
+      return count(
+        `SELECT COUNT(*) n FROM exam_answers a JOIN exams e ON e.id = a.exam_id
+         WHERE e.user_id = ? AND e.started_at >= ? AND a.answered_at IS NOT NULL AND ${
+           s.id === 'quiz' ? "e.mode = 'quiz' AND e.title LIKE 'Today''s plan%'" : "e.mode = 'toacs'"
+         }`,
+        uid,
+        since,
+      );
+    case 'read': {
+      if (s.ids?.length)
+        return count(
+          `SELECT COUNT(*) n FROM visits WHERE user_id = ? AND at >= ? AND kind = 'topic' AND ref IN (${inList(s.ids)})`,
+          uid,
+          since,
+          ...s.ids,
+        );
+      const fix = s.href?.match(/^\/fix\/([\w-]+)$/)?.[1];
+      return fix
+        ? count(
+            "SELECT COUNT(*) n FROM exams WHERE user_id = ? AND started_at >= ? AND json_extract(config, '$.fix') = ?",
+            uid,
+            since,
+            fix,
+          ) > 0
+          ? 1
+          : 0
+        : count('SELECT COUNT(*) n FROM visits WHERE user_id = ? AND at >= ? AND ref = ?', uid, since, s.href ?? '') > 0
+          ? 1
+          : 0;
+    }
+  }
+  return 0;
+}
+
+const WHY: Record<string, string> = {
+  review: 'your due cards: they keep what you already know',
+  mistakes: 'the questions you missed before, due again today',
+  recall: 'the recall questions you missed, due again today',
+  ai: 'the AI questions you missed, due again today',
+  new: 'new cards',
+  quiz: 'a short quiz with the reason behind each key',
+  read: 'one topic',
+  toacs: 'image stations, 60 seconds each',
+};
+
+function coachLine(p: Plan) {
+  if (!p.steps.length) return 'Nothing is due. A timed exam or the TOACS stations keep you sharp.';
+  const left = p.steps.filter((s) => !s.complete);
+  if (!left.length) return 'Today’s plan is done. Anything more is a bonus.';
+  const next = left[0],
+    begun = left.length < p.steps.length;
+  const lead = p.examDays !== null && p.examDays >= 0 && p.examDays <= 60 ? `${p.examDays} days to the exam. ` : '';
+  const what = next.id === 'new' && p.focus ? `new ${p.focus.label} cards, because ${p.focus.why}` : WHY[next.id];
+  const mins = left.reduce((n, s) => n + s.minutes, 0);
+  return `${lead}${begun ? 'Next' : 'Start with'} ${what}. About ${mins} min left today.`;
+}
+
+function withProgress(uid: number, p: Plan, since: number): Plan {
+  const steps = p.steps.map((s) => {
+    const done = s.carried ? (s.n ?? 1) : Math.min(s.n ?? 1, progressOf(uid, s, since));
+    // A reading run opens the first of its notes not read yet.
+    const href =
+      s.id === 'read' && s.ids?.length && done < s.ids.length
+        ? (s.ids.find(
+            (r) =>
+              !db
+                .prepare("SELECT 1 FROM visits WHERE user_id = ? AND kind = 'topic' AND ref = ? AND at >= ?")
+                .get(uid, r, since),
+          ) ?? s.href)
+        : s.href;
+    return { ...s, href, done, complete: !!s.carried || done >= (s.n ?? 1) };
+  });
+  const out = { ...p, steps };
+  return { ...out, coach: coachLine(out) };
+}
+
+/**
+ * Today's plan for this student. Kept for the day so the steps stay put; a different budget (or rebuild) makes a
+ * new one, and steps already finished today stay finished. The default budget is the one from setup.
+ */
+export function todayPlan(uid: number, minutes?: number, rebuild = false): Plan {
+  const day = dayKey(now());
+  const row = db.prepare('SELECT minutes, steps, created_at FROM plans WHERE user_id = ? AND day = ?').get(uid, day) as
+    { minutes: number; steps: string; created_at: number } | undefined;
+  const want = minutes === undefined || !Number.isFinite(minutes) ? null : clampMinutes(minutes);
+  if (row && !rebuild && (want === null || want === row.minutes))
+    return withProgress(uid, JSON.parse(row.steps) as Plan, row.created_at);
+  const old = row ? withProgress(uid, JSON.parse(row.steps) as Plan, row.created_at) : null;
+  const p = plan(uid, want ?? row?.minutes ?? getProfile(uid).minutes);
+  for (const s of p.steps) if (old?.steps.find((o) => o.id === s.id)?.complete) s.carried = true;
+  const t = now();
+  db.prepare(
+    `INSERT INTO plans (user_id, day, minutes, steps, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (user_id, day) DO UPDATE SET minutes = excluded.minutes, steps = excluded.steps, created_at = excluded.created_at`,
+  ).run(uid, day, p.minutes, JSON.stringify(p), t);
+  return withProgress(uid, p, t);
 }

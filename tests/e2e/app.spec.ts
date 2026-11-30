@@ -6,7 +6,7 @@ const noHorizontalScroll = async (page: Page) =>
 
 test('dashboard shows live numbers and fits the screen', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('link', { name: /Start review|Learn new cards/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Start|Continue) ·/ })).toBeVisible();
   await expect(page.getByText('Your mastery by system')).toBeVisible();
   await noHorizontalScroll(page);
 });

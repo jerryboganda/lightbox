@@ -19,6 +19,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
         rating as Grade,
         Number(r.reviewedAt) || Date.now(),
         String(r.clientId || '').slice(0, 64),
+        typeof r.ms === 'number' ? r.ms : null,
       )
     )
       ok++;

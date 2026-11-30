@@ -31,10 +31,11 @@ beforeAll(async () => {
 
 describe('goals', () => {
   it('defaults, validates bounds and saves per user', () => {
-    expect(getGoals(a)).toEqual({ cards: 30, mcqs: 20, minutes: 60, examDate: null });
+    // No goals yet: they follow today's plan (auto) until set by hand.
+    expect(getGoals(a)).toEqual({ cards: 30, mcqs: 20, minutes: 60, examDate: null, auto: true });
     expect(setGoals(a, { cards: 501, mcqs: 20, minutes: 60 })).toMatch(/Cards/);
     expect(setGoals(a, { cards: 10, mcqs: -1, minutes: 60 })).toMatch(/MCQs/);
-    expect(setGoals(a, { cards: 10, mcqs: 5, minutes: 1.5 })).toMatch(/Focus minutes/);
+    expect(setGoals(a, { cards: 10, mcqs: 5, minutes: 1.5 })).toMatch(/Study minutes/);
     expect(setGoals(a, { cards: '10', mcqs: 5, minutes: 30 })).toBeTypeOf('string');
     expect(setGoals(a, { cards: 10, mcqs: 5, minutes: 721 })).toBeTypeOf('string');
     expect(setGoals(a, null)).toBeTypeOf('string');
@@ -45,12 +46,14 @@ describe('goals', () => {
       mcqs: 25,
       minutes: 90,
       examDate: '2027-03-15',
+      auto: false,
     });
     expect(setGoals(a, { cards: 0, mcqs: 500, minutes: 720, examDate: '' })).toEqual({
       cards: 0,
       mcqs: 500,
       minutes: 720,
       examDate: null,
+      auto: false,
     });
     expect(getGoals(b).cards).toBe(30); // untouched
   });
@@ -98,7 +101,8 @@ describe('today', () => {
       t = exam(b, 'toacs');
     examAnswer(e, keyed.qid, 1);
     examAnswer(t, 'station-1', null);
-    expect(today(b).done).toEqual({ cards: 1, mcqs: 2, minutes: 0 });
+    // Time spent answering is study time too (the mirrored exam attempt is not counted twice).
+    expect(today(b).done).toEqual({ cards: 1, mcqs: 2, minutes: 1 });
   });
 });
 

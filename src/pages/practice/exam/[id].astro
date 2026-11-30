@@ -5,6 +5,7 @@ import ScoreRing from '../../../components/ScoreRing.astro';
 import ExamPlayer, { type Ans } from '../../../components/islands/ExamPlayer';
 import Thread from '../../../components/islands/Thread';
 import Feedback from '../../../components/islands/Feedback';
+import NextStep from '../../../components/islands/NextStep';
 import {
   answersOf,
   challengeBoard,
@@ -181,6 +182,7 @@ const filters = r
             </a>
           </section>
         )}
+        <NextStep client:idle className="reveal mt-6" />
         {r.wrong > 0 && (
           <section
             class="panel reveal mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm"

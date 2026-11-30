@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion, useReducedMotionConfig } from 'motion/react';
-import { navigate } from 'astro:transitions/client';
 import {
+  ArrowRight,
   BookOpenText,
   Check,
   Images,
   Layers,
   LoaderCircle,
   Play,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Target,
   Undo2,
 } from 'lucide-react';
 import type { Plan, Step } from '../../server/planner';
-import { dayKey } from '../../lib/time';
+import { readDone, saveDone, startStep } from './plan-start';
 import { calm } from './calm';
 
 const ICON = {
@@ -25,49 +26,36 @@ const ICON = {
   read: BookOpenText,
   toacs: Images,
 } as const;
-const BUDGETS = [15, 30, 60];
-const KEY = 'lb-plan-done';
+const BUDGETS = [15, 30, 60, 90];
 
-function readDone(): Set<string> {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return new Set(v.day === dayKey() ? v.ids : []);
-  } catch {
-    return new Set();
-  }
-}
-const saveDone = (s: Set<string>) => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ day: dayKey(), ids: [...s] }));
-  } catch {}
-};
-
-/** Home hero: pick a time budget, get an ordered plan where every step opens a ready session. */
+/**
+ * Home: one sentence on what to do now, one button that starts it, and the rest of today's plan below. Steps tick
+ * themselves off from real work (the server counts the cards, answers and pages); a step can also be ticked by hand.
+ */
 function SmartToday({ initial }: { initial: Plan }) {
   const [plan, setPlan] = useState(initial);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const [done, setDone] = useState<Set<string>>(new Set());
+  const [manual, setManual] = useState<Set<string>>(new Set());
+  const [custom, setCustom] = useState(false);
   const reduce = useReducedMotionConfig();
-  useEffect(() => setDone(readDone()), []);
+  useEffect(() => setManual(readDone()), []);
 
-  const pick = useCallback(
-    async (m: number) => {
-      if (m === plan.minutes) return;
-      setBusy('m' + m);
-      setErr('');
-      const r = await fetch(`/api/plan?m=${m}`)
-        .then((x) => (x.ok ? x.json() : null))
-        .catch(() => null);
-      setBusy('');
-      if (r) setPlan(r);
-      else setErr('Could not rebuild the plan. Check your connection.');
-    },
-    [plan.minutes],
-  );
+  const load = useCallback(async (q: string, key: string) => {
+    setBusy(key);
+    setErr('');
+    const r = await fetch(`/api/plan${q}`)
+      .then((x) => (x.ok ? x.json() : null))
+      .catch(() => null);
+    setBusy('');
+    if (r) setPlan(r);
+    else setErr('Could not rebuild the plan. Check your connection.');
+    return !!r;
+  }, []);
+  const pick = (m: number) => m !== plan.minutes && load(`?m=${m}`, 'm' + m);
 
   const toggle = (id: string, on?: boolean) =>
-    setDone((d) => {
+    setManual((d) => {
       const n = new Set(d);
       (on ?? !n.has(id)) ? n.add(id) : n.delete(id);
       saveDone(n);
@@ -76,40 +64,18 @@ function SmartToday({ initial }: { initial: Plan }) {
 
   const start = async (s: Step) => {
     setErr('');
-    toggle(s.id, true);
-    if (s.href) return navigate(s.href);
-    if (s.start?.type === 'exam') {
-      setBusy(s.id);
-      const r = await fetch('/api/exams', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(s.start.body),
-      })
-        .then((x) => x.json())
-        .catch(() => ({ error: 'Network error. Try again.' }));
-      if (r.href) return navigate(r.href);
+    setBusy(s.id);
+    const e = await startStep(s);
+    if (e) {
       setBusy('');
-      toggle(s.id, false);
-      setErr(r.error || 'Could not start.');
-    } else if (s.start?.type === 'toacs') {
-      setBusy(s.id);
-      const f = document.createElement('form');
-      f.method = 'post';
-      f.action = '/api/toacs';
-      for (const [k, v] of Object.entries(s.start.fields)) {
-        const i = document.createElement('input');
-        i.type = 'hidden';
-        i.name = k;
-        i.value = v;
-        f.append(i);
-      }
-      document.body.append(f);
-      f.submit();
+      setErr(e);
     }
   };
 
-  const left = plan.steps.filter((s) => !done.has(s.id));
+  const isDone = (s: Step) => !!s.complete || manual.has(s.id);
+  const left = plan.steps.filter((s) => !isDone(s));
   const next = left[0];
+  const preset = BUDGETS.includes(plan.minutes);
   return (
     <section className="panel overflow-hidden" aria-labelledby="plan-h">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
@@ -126,36 +92,83 @@ function SmartToday({ initial }: { initial: Plan }) {
             ) : (
               'Built from what is due and what you have not tried.'
             )}
-            {plan.examDays !== null && plan.examDays >= 0 && (
-              <>
-                {' '}
-                ·{' '}
-                <span className="text-signal">
-                  {plan.examDays === 0 ? 'exam today' : `${plan.examDays} days to the exam`}
-                </span>
-              </>
-            )}
           </p>
         </div>
-        <div className="seg" role="radiogroup" aria-label="Time you have today">
-          {BUDGETS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={plan.minutes === m}
-              onClick={() => pick(m)}
-              disabled={!!busy}
-            >
-              {busy === 'm' + m ? <LoaderCircle size={14} className="animate-spin" /> : null}
-              {m} min
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="seg" role="radiogroup" aria-label="Time you have today">
+            {BUDGETS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={plan.minutes === m}
+                onClick={() => pick(m)}
+                disabled={!!busy}
+              >
+                {busy === 'm' + m ? <LoaderCircle size={14} className="animate-spin" /> : null}
+                {m} min
+              </button>
+            ))}
+            <button type="button" role="radio" aria-checked={!preset} onClick={() => setCustom(true)} disabled={!!busy}>
+              {preset ? 'Other' : `${plan.minutes} min`}
             </button>
-          ))}
+          </div>
+          {custom && (
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const m = Number(new FormData(e.currentTarget).get('m'));
+                if (await load(`?m=${m}`, 'custom')) setCustom(false);
+              }}
+            >
+              <label className="sr-only" htmlFor="plan-min">
+                Minutes today, 10 to 240
+              </label>
+              <input
+                id="plan-min"
+                name="m"
+                type="number"
+                min={10}
+                max={240}
+                step={5}
+                required
+                autoFocus
+                defaultValue={plan.minutes}
+                className="field num h-8 w-20"
+              />
+              <button className="btn btn-sm" disabled={!!busy}>
+                {busy === 'custom' ? <LoaderCircle size={14} className="animate-spin" /> : null}
+                Set
+              </button>
+            </form>
+          )}
         </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+        <p className="min-w-0 flex-1 text-[0.95rem]" data-coach>
+          {plan.coach}
+        </p>
+        {next && (
+          <button
+            type="button"
+            className="btn btn-primary magnetic"
+            onClick={() => start(next)}
+            disabled={busy === next.id}
+            aria-label={`${left.length < plan.steps.length ? 'Continue' : 'Start'} · ${next.title}`}
+          >
+            {busy === next.id ? <LoaderCircle size={16} className="animate-spin" /> : <Play size={16} />}
+            {left.length < plan.steps.length ? 'Continue' : 'Start'}
+            <span className="max-w-[14rem] truncate font-normal opacity-85 max-sm:hidden">· {next.title}</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
       {plan.steps.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-muted">
-          Nothing is due and every card is learned. Try a{' '}
+        <p className="border-t border-line px-5 py-5 text-sm text-muted">
+          Try a{' '}
           <a href="/practice/builder?mode=exam" className="text-accent hover:underline">
             timed exam
           </a>{' '}
@@ -166,11 +179,12 @@ function SmartToday({ initial }: { initial: Plan }) {
           .
         </p>
       ) : (
-        <ol className="divide-y divide-line">
+        <ol className="divide-y divide-line border-t border-line">
           {plan.steps.map((s, i) => {
             const I = ICON[s.kind],
-              ok = done.has(s.id),
-              isNext = s === next;
+              ok = isDone(s),
+              isNext = s === next,
+              auto = !!s.complete;
             return (
               <motion.li
                 key={plan.minutes + s.id}
@@ -181,33 +195,44 @@ function SmartToday({ initial }: { initial: Plan }) {
               >
                 <button
                   type="button"
-                  onClick={() => toggle(s.id)}
+                  onClick={() => !auto && toggle(s.id)}
                   className={`grid size-7 shrink-0 place-items-center rounded-full border ${ok ? 'border-ok bg-ok/15 text-ok' : 'border-line text-muted hover:border-accent'}`}
                   aria-pressed={ok}
-                  aria-label={ok ? `Mark "${s.title}" not done` : `Mark "${s.title}" done`}
+                  disabled={auto}
+                  aria-label={
+                    auto ? `"${s.title}" is done` : ok ? `Mark "${s.title}" not done` : `Mark "${s.title}" done`
+                  }
                 >
                   {ok ? <Check size={15} /> : <I size={14} />}
                 </button>
                 <div className="min-w-0 flex-1">
                   <div className={`text-sm ${ok ? 'line-through' : ''}`}>{s.title}</div>
-                  <div className="truncate text-xs text-faint">{s.detail}</div>
+                  <div className="truncate text-xs text-faint">{s.carried ? 'Done earlier today.' : s.detail}</div>
                 </div>
+                {!ok && !!s.n && s.n > 1 && !!s.done && (
+                  <span className="num shrink-0 text-xs text-accent" aria-label={`${s.done} of ${s.n} done`}>
+                    {s.done}/{s.n}
+                  </span>
+                )}
                 <span className="num shrink-0 text-xs text-muted">{s.minutes} min</span>
                 {ok ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => toggle(s.id, false)}
-                    aria-label={`Undo ${s.title}`}
-                  >
-                    <Undo2 size={14} />
-                  </button>
+                  !auto && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => toggle(s.id, false)}
+                      aria-label={`Undo ${s.title}`}
+                    >
+                      <Undo2 size={14} />
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
                     className={`btn btn-sm ${isNext ? 'btn-primary' : ''}`}
                     onClick={() => start(s)}
                     disabled={busy === s.id}
+                    aria-label={`Start ${s.title}`}
                   >
                     {busy === s.id ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}Start
                   </button>
@@ -222,15 +247,28 @@ function SmartToday({ initial }: { initial: Plan }) {
           {left.length
             ? `About ${left.reduce((n, s) => n + s.minutes, 0)} min left · ${plan.steps.length - left.length} of ${plan.steps.length} done`
             : 'Plan complete. Anything more today is a bonus.'}
+          {plan.pace?.personal && ` · timed at your pace (${plan.pace.cards} cards a minute)`}
         </span>
         {err ? (
           <span className="text-bad" role="alert">
             {err}
           </span>
         ) : (
-          <a href="/?setup=1" className="hover:text-accent">
-            Change exam date, time or confidence
-          </a>
+          <span className="flex items-center gap-3">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 hover:text-accent"
+              onClick={() => load(`?m=${plan.minutes}&rebuild=1`, 'rebuild')}
+              disabled={!!busy}
+              title="Make a fresh plan from what is due now; finished steps stay finished"
+            >
+              <RefreshCw size={12} className={busy === 'rebuild' ? 'animate-spin' : ''} aria-hidden="true" />
+              Rebuild
+            </button>
+            <a href="/?setup=1" className="hover:text-accent">
+              Exam date and confidence
+            </a>
+          </span>
         )}
       </div>
     </section>

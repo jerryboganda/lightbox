@@ -10,15 +10,17 @@ To install Lightbox as an app, open it on your phone and choose **Add to Home sc
 
 ## Your first sign-in: three questions
 
-Lightbox asks when your exam is, how much time you have on a normal day and how confident you feel. It uses your answers to set your daily goals, pace your new flashcards and build your plan. You can change them any time with **Change exam date, time or confidence** under the plan on Home.
+Lightbox asks when your exam is, how much time you have on a normal day and how confident you feel. It uses your answers to set your daily goals, pace your new flashcards and build your plan. You can change them any time with **Exam date and confidence** under the plan on Home.
 
 ## Home: today's plan
 
-**Smart today** at the top of Home turns "what should I study?" into one tap:
+Home leads with one sentence on what to do now and one button that starts it. Below it is the rest of today's plan:
 
-1. Pick how long you have today: 15, 30 or 60 minutes.
-2. Lightbox lists the steps in order, fitted to your time: due flashcards first, then past mistakes to retry, new cards, a short MCQ quiz on a weak area, a topic to read and TOACS stations. Short budgets keep only the first few.
-3. Each step opens a ready session. Come back to Home and tick through the rest.
+1. Pick how long you have today: 15, 30, 60 or 90 minutes, or **Other** for anything from 10 to 240.
+2. Lightbox lists the steps in order, fitted to your time and timed at your own pace once it has seen about 30 of your cards or answers: due flashcards first, then past mistakes to retry, new cards, a short MCQ quiz on a weak area, a topic to read and TOACS stations. Short budgets keep only the first few.
+3. Each step opens a ready session and ticks itself off as you do the work (for example 4/12 cards). The end of every session shows **Next in today's plan**: press **Continue** or **Enter** to go straight on.
+
+The plan stays the same all day. Changing the time makes a new plan and keeps what you've already done; **Rebuild** makes a fresh one from what is due now.
 
 Home also shows:
 
@@ -26,6 +28,8 @@ Home also shows:
 - **Readiness.** Your exam readiness today and a projection for exam day if you keep your current pace.
 - **This week in class:** the weekly challenge, class polls waiting for your vote and the newest discussion.
 - **Mistakes to retry**, **continue where you left off** and any announcements.
+
+How much of the library is verified, the disputed keys and the pipeline are on **About the data** (the link at the bottom of Home).
 
 ## Read the badges
 
@@ -123,7 +127,7 @@ Open **Practice › Flashcards** (`/practice/cards`). The 420 cards come from ve
 
 You get **20 new cards a day**, plus whatever is due. Once you set your exam date, Lightbox paces new cards instead, so that the whole deck is learned about two weeks before the exam and the last stretch is reviews only. The Flashcards page tells you whether you're on track.
 
-Cards you fail come back within the same session. Tapped the wrong rating? **Back** (← or Z) brings the last card back so you can rate it again, and **Skip** (→ or S) moves a card to the end of the session without rating it. Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
+Cards you fail come back within the same session. Tapped the wrong rating? **Back** (← or Z) brings the last card back so you can rate it again, **Skip** (→ or S) moves a card to the end of the session without rating it, and **Not now** (N) puts it off until tomorrow (**Undo** brings it straight back). Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
 
 Two more settings help:
 
@@ -190,14 +194,14 @@ Pick **Anki deck (.apkg)** or **Spreadsheet (.csv)**, then download.
 
 The deck is called `Lightbox::<your choice>`. Each card shows its source and status under the answer. If you import a newer export later, Anki updates the cards you already have instead of adding duplicates. Your own cards are labelled as not verified.
 
-To keep a copy of everything else, go to **Account › Download my data**. You get one JSON file with your bookmarks, collections, notes, highlights, cards, goals, exams, answers, reviews, focus sessions, comments, reports and AI tutor chats.
+To keep a copy of everything else, go to **Account › Download my data**. You get one JSON file with your bookmarks, collections, notes, highlights, cards, goals, exams, answers, reviews, focus sessions, reading time, plans, comments, reports and AI tutor chats.
 
 ## Focus timer and goals
 
 The timer pill sits in the bottom corner of every page.
 
 - **Sessions:** start a **25/5** or **50/10** Pomodoro. It keeps running as you move between pages. You can show the countdown in the tab title or play a soft chime when a phase ends.
-- **Daily goals:** set them in the timer panel. There are goals for cards, MCQs and focus minutes, plus an optional exam date. Home shows your progress against them.
+- **Daily goals:** goals for cards, MCQs and study minutes, plus an optional exam date. Until you set your own in the timer panel, they follow today's plan. Turn **Set from today's plan** back on to return to that. Study time counts itself: time on cards and questions, and reading a topic, fact or source page while you use it, with a focus session or not. A minute counted two ways counts once.
 - **Daily reminder** (**Account › Study settings**): one notification a day, at the time you choose, with your due cards and mistakes. It's skipped on days you've already cleared them. On iPhone, add Lightbox to your Home Screen first.
 - **Analytics** (`/analytics`): your activity heatmap, mastery by system, accuracy trend, forgetting curve, confidence calibration, exam readiness with an exam-day projection, and weakest topics, each with a **Fix it** button.
 

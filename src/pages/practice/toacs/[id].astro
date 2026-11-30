@@ -5,6 +5,7 @@ import App from '../../../layouts/App.astro';
 import Icon from '../../../components/Icon.astro';
 import ScoreRing from '../../../components/ScoreRing.astro';
 import ToacsStation, { type Station } from '../../../components/islands/ToacsStation';
+import NextStep from '../../../components/islands/NextStep';
 import { answersOf, configOf, load, toacsStations, type Grade } from '../../../server/exams';
 import { aiEnabled } from '../../../server/ai';
 import { LABELS, shortFile } from '../../../lib/data';
@@ -111,6 +112,7 @@ const toRepeat = stations.length - count('got');
         </div>
       </header>
 
+      <NextStep client:idle className="reveal mt-6" />
       <div class="tsum mt-6">
         <section
           class="panel reveal flex items-center gap-8 p-5 max-sm:flex-col max-sm:items-stretch"

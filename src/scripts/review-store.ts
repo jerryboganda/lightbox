@@ -6,6 +6,8 @@ export interface Review {
   rating: number;
   reviewedAt: number;
   clientId: string;
+  /** Time on the card, from shown to rated; counts as study time. */
+  ms?: number;
 }
 type Card = { due: string | Date; [k: string]: unknown };
 export interface SavedQueue {

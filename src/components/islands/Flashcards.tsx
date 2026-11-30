@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CloudOff,
+  Clock,
   ExternalLink,
   Flag,
   MessageCircleQuestionMark,
@@ -19,6 +20,8 @@ import '../../scripts/marks';
 import { reviewStore } from '../../scripts/review-store';
 import { keepPage } from '../../scripts/offline';
 import { fetchJson } from '../../lib/fetch-json';
+import { toast } from '../../scripts/toast';
+import NextStep from './NextStep';
 import LoadError from './LoadError';
 import { safePath } from '../../lib/safe-path';
 import { calm } from './calm';
@@ -171,6 +174,11 @@ function Flashcards({ uid }: { uid: number }) {
 
   const cur = queue?.[0];
   const info = cur && deck.get(cur.factId);
+  // When the card on screen first showed: its time counts as study time.
+  const shownAt = useRef(Date.now());
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [cur]);
 
   // Read aloud: when on, each card's question is spoken, then its answer once shown.
   const [canSpeak, setCanSpeak] = useState(false);
@@ -208,7 +216,13 @@ function Flashcards({ uid }: { uid: number }) {
       const now = new Date();
       const next = scheduler.current.next(cur.card, now, g).card;
       const clientId = crypto.randomUUID();
-      await store.add({ factId: cur.factId, rating: g, reviewedAt: now.getTime(), clientId });
+      await store.add({
+        factId: cur.factId,
+        rating: g,
+        reviewedAt: now.getTime(),
+        clientId,
+        ms: now.getTime() - shownAt.current,
+      });
       rated.current.push({ item: cur, clientId, rating: g });
       setCanBack(true);
       store.reviewed(cur.factId, { ...next }).catch(() => {});
@@ -245,6 +259,27 @@ function Flashcards({ uid }: { uid: number }) {
     x.set(0);
     setFlipped(true);
   }, [store, x]);
+  // Not now: the card waits until tomorrow (due cards keep their schedule). Undo brings it straight back.
+  const notNow = useCallback(async () => {
+    if (!cur) return;
+    const item = cur,
+      body = JSON.stringify({ factId: item.factId }),
+      headers = { 'content-type': 'application/json' };
+    const ok = await fetch('/api/srs/snooze', { method: 'POST', headers, body })
+      .then((r) => r.ok)
+      .catch(() => false);
+    if (!ok) return toast('Could not move this card to tomorrow. Check your connection.', 'bad');
+    setQueue((q) => (q ?? []).filter((it) => it.factId !== item.factId));
+    x.set(0);
+    setFlipped(false);
+    toast('Moved to tomorrow', 'ok', {
+      label: 'Undo',
+      run: () => {
+        fetch('/api/srs/snooze', { method: 'DELETE', headers, body }).catch(() => {});
+        setQueue((q) => [item, ...(q ?? [])]);
+      },
+    });
+  }, [cur, x]);
   // Skip: the card waits at the end of this session, unrated.
   const skip = useCallback(() => {
     setQueue((q) => (q && q.length > 1 ? [...q.slice(1), q[0]] : q));
@@ -256,7 +291,9 @@ function Flashcards({ uid }: { uid: number }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       // Buttons and links keep their own Enter/Space; the card face (role=button) and the page body drive the session.
+      // With no card left, Enter belongs to the end screen (the next step of today's plan).
       if (
+        !cur ||
         /input|textarea|select/i.test(t.tagName) ||
         e.metaKey ||
         e.ctrlKey ||
@@ -273,10 +310,11 @@ function Flashcards({ uid }: { uid: number }) {
       if (r && flipped) rate(r[0]);
       else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'z') goBack();
       else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 's') skip();
+      else if (e.key.toLowerCase() === 'n') notNow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flipped, rate, goBack, skip]);
+  }, [cur, flipped, rate, goBack, skip, notNow]);
 
   if (failed) return <LoadError what="your flashcards" onRetry={load} />;
 
@@ -373,6 +411,7 @@ function Flashcards({ uid }: { uid: number }) {
             Check again
           </button>
         </div>
+        <NextStep className="mt-3 w-full max-w-md" />
       </motion.div>
     );
   }
@@ -597,17 +636,29 @@ function Flashcards({ uid }: { uid: number }) {
           <span className="kbd max-sm:hidden">←</span>
         </button>
         <p className="text-center text-xs text-faint sm:hidden">Swipe right for Good, left for Again.</p>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          onClick={skip}
-          disabled={queue.length < 2}
-          title="Skip for now; it comes back at the end of this session (→ or S)"
-        >
-          Skip
-          <span className="kbd max-sm:hidden">→</span>
-          <ArrowRight size={15} aria-hidden="true" />
-        </button>
+        <span className="flex gap-1">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={notNow}
+            title="Not now: this card waits until tomorrow (N)"
+          >
+            <Clock size={15} aria-hidden="true" />
+            Not now
+            <span className="kbd max-sm:hidden">N</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={skip}
+            disabled={queue.length < 2}
+            title="Skip for now; it comes back at the end of this session (→ or S)"
+          >
+            Skip
+            <span className="kbd max-sm:hidden">→</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </span>
       </div>
     </div>
   );

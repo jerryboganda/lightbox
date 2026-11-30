@@ -1,0 +1,153 @@
+---
+import App from '../layouts/App.astro';
+import Icon from '../components/Icon.astro';
+import { facts, stats, isEditionClash } from '../lib/data';
+
+// About the data: how much of the corpus is verified and what still needs a reader's judgement. Moved off Home so
+// Home is about today's study.
+const status = [
+  { key: 'cited', label: 'Cited', n: stats.cited },
+  { key: 'agreed', label: 'Agreed', n: stats.agreed },
+  { key: 'unchecked', label: 'Unchecked', n: stats.unchecked },
+  { key: 'disputed', label: 'Disputed', n: stats.disputed },
+];
+const review = [
+  { label: 'Disputed MCQs', n: stats.mcqVerdicts.DISPUTED, href: '/review#mcqs', c: 's-disputed' },
+  { label: 'Paper vs source', n: facts.filter((f) => f.paperDiffers).length, href: '/review#paper', c: 's-agreed' },
+  { label: 'Edition clashes', n: facts.filter(isEditionClash).length, href: '/review#editions', c: 's-edition' },
+  { label: 'Unchecked facts', n: stats.unchecked, href: '/review#unchecked', c: 's-unchecked' },
+];
+const corpusPct = stats.pilotFiles / stats.files;
+const R = 30,
+  C = 2 * Math.PI * R;
+---
+
+<App title="About the data" crumbs={[{ href: '/', label: 'Home' }]}>
+  <header class="reveal">
+    <h1 class="text-2xl font-medium">About the data</h1>
+    <p class="mt-1 max-w-2xl text-muted">
+      Every fact in Lightbox is traced to its source file and page. Here is how much is verified and what still needs a
+      reader's judgement.
+    </p>
+  </header>
+  <div class="mt-6 grid gap-4 lg:grid-cols-2">
+    <section class="panel reveal p-5" style="--i:1">
+      <header class="flex items-center justify-between gap-4">
+        <h2 class="font-medium">Library</h2>
+        <a href="/facts" class="inline-flex items-center gap-1 text-sm text-muted hover:text-accent">
+          Explore facts
+          <Icon name="ArrowUpRight" size={15} />
+        </a>
+      </header>
+      <p class="mt-1 text-sm text-muted">
+        <span class="num text-ink">{stats.verified}</span> of <span class="num">{stats.facts}</span> facts verified,
+        each traced to its file and page.
+      </p>
+      <div class="stack mt-5">
+        {status.map((s) => (
+          <a
+            href={`/facts?label=${s.key}`}
+            class={`seg-${s.key}`}
+            style={`flex:${Math.max(s.n, 3)}`}
+            title={`${s.label}: ${s.n}`}
+            aria-label={`${s.label} facts: ${s.n}`}
+          ></a>
+        ))}
+      </div>
+      <ul class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+        {status.map((s) => (
+          <li>
+            <a
+              href={`/facts?label=${s.key}`}
+              class="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 hover:bg-ink/5"
+            >
+              <span class={`badge s-${s.key}`}>{s.label}</span>
+              <span class="num text-muted">{s.n}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <div class="divider my-5"></div>
+      <div class="flex items-center gap-5">
+        <svg width="76" height="76" viewBox="0 0 76 76" class="shrink-0 -rotate-90" aria-hidden="true">
+          <circle cx="38" cy="38" r={R} fill="none" stroke="var(--line)" stroke-width="7" />
+          <circle
+            cx="38"
+            cy="38"
+            r={R}
+            fill="none"
+            stroke="var(--accent)"
+            stroke-width="7"
+            stroke-linecap="round"
+            stroke-dasharray={C}
+            stroke-dashoffset={C * (1 - corpusPct)}
+          />
+        </svg>
+        <div class="min-w-0">
+          <div class="text-sm font-medium">Corpus processed</div>
+          <p class="text-sm text-muted">
+            <span class="num text-ink">{stats.pilotFiles}</span> of <span class="num">{stats.files}</span> source files
+            so far (pilot). All <span class="num">{stats.units}</span> pilot pages and slides are done.
+          </p>
+          <a href="/review/pipeline" class="mt-1 inline-flex items-center gap-1 text-sm text-muted hover:text-accent">
+            Pipeline explorer
+            <Icon name="ArrowUpRight" size={15} />
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel reveal p-5" style="--i:2">
+      <header class="flex items-center justify-between gap-4">
+        <h2 class="font-medium">Needs your judgement</h2>
+        <a href="/review" class="inline-flex items-center gap-1 text-sm text-muted hover:text-accent">
+          Review centre
+          <Icon name="ArrowUpRight" size={15} />
+        </a>
+      </header>
+      <ul class="mt-3 divide-y divide-line">
+        {review.map((r) => (
+          <li>
+            <a
+              href={r.href}
+              class="flex items-center justify-between gap-3 py-2.5 text-sm text-muted transition-colors hover:text-ink"
+            >
+              <span class="flex items-center gap-2.5">
+                <span class={`badge ${r.c}`}>{r.n}</span>
+                {r.label}
+              </span>
+              <Icon name="ChevronRight" size={16} class="text-faint" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </div>
+</App>
+
+<style>
+  .stack {
+    display: flex;
+    gap: 3px;
+    height: 0.75rem;
+  }
+  .stack a {
+    border-radius: 99px;
+    transition: filter var(--d1);
+  }
+  .stack a:hover {
+    filter: brightness(1.25);
+  }
+  .seg-cited {
+    background: var(--ok);
+  }
+  .seg-agreed {
+    background: var(--accent);
+  }
+  .seg-unchecked {
+    background: var(--signal);
+  }
+  .seg-disputed {
+    background: var(--bad);
+  }
+</style>

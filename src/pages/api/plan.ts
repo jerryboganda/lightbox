@@ -1,10 +1,11 @@
 import type { APIRoute } from 'astro';
-import { plan } from '../../server/planner';
-import { getProfile } from '../../server/profile';
+import { todayPlan } from '../../server/planner';
 
-// ?m=15|30|60 (any 10-240) → today's ordered study plan. Defaults to the minutes from onboarding.
+// Today's plan with each step's progress. ?m= (10-240) picks a new budget and ?rebuild=1 makes a fresh plan;
+// without either the day's plan stays as it is.
 export const GET: APIRoute = ({ locals, url }) => {
-  const uid = locals.user!.id;
-  const m = Number(url.searchParams.get('m')) || getProfile(uid).minutes;
-  return Response.json(plan(uid, m), { headers: { 'cache-control': 'no-store' } });
+  const m = url.searchParams.has('m') ? Number(url.searchParams.get('m')) : undefined;
+  return Response.json(todayPlan(locals.user!.id, m, url.searchParams.has('rebuild')), {
+    headers: { 'cache-control': 'no-store' },
+  });
 };

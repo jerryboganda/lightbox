@@ -19,7 +19,7 @@ The middleware reads the session cookie, redirects (pages) or answers 401/403 (A
 | Folder | Holds |
 |---|---|
 | `src/lib` | Pure helpers shared by server and browser: `time`, `text`, `safe-path`, `page-key`, `quiz`, `streak`, `grounding`, `synonyms`. `data` and `sources` load content; `sources` is server-only. |
-| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `mistakes`, `planner`, `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. Platform: `db`, `http`, `log`, `ai`, `exports`, `anki`, `gaps`. |
+| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `mistakes`, `planner` (today's plan, kept per day in `plans`), `daily` (goals that follow the plan), `activity` (study time merged from every source), `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. Platform: `db`, `http`, `log`, `ai`, `exports`, `anki`, `gaps`. |
 | `src/pages` | Routes and API routes. |
 | `src/components` | Astro components; React islands in `islands/`. |
 | `src/scripts` | Browser code shared by pages and islands (offline packs, review and answer queues, marks, toasts, motion). |
@@ -39,6 +39,8 @@ SQLite in WAL mode, one connection per process (`src/server/db.ts`). On start, e
 | 5 | `push_subs`; answer confidence and reading position |
 | 6 | `ai_events`, `ai_feedback` |
 | 7 | `challenges`; `exams.challenge` |
+| 8 | `srs_log.prev` and `srs_log.leeched` (flashcard Back) |
+| 9 | `active_time`, `snoozes`, `plans`; `srs_log.ms`, `goals.auto` |
 
 User data references `users(id)` with `ON DELETE CASCADE`, and belongs in `/api/export/me.json` (`src/server/exports.ts`).
 

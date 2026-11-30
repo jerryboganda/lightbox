@@ -93,7 +93,7 @@ export function saveOnboarding(uid: number, body: unknown): { profile: Profile; 
     if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 5) return 'Rate each system from 1 to 5.';
     conf[k] = v;
   }
-  const goals = setGoals(uid, { ...goalsFor(minutes), examDate: b.examDate ?? null });
+  const goals = setGoals(uid, { ...goalsFor(minutes), examDate: b.examDate ?? null, auto: getGoals(uid).auto });
   if (typeof goals === 'string') return goals;
   const p = getProfile(uid);
   upsert(uid, { ...p, minutes, confidence: conf }, true);

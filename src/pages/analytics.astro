@@ -9,12 +9,13 @@ import AccuracyTrend from '../components/charts/AccuracyTrend.astro';
 import TimeBars from '../components/charts/TimeBars.astro';
 import ForgettingCurve from '../components/charts/ForgettingCurve.astro';
 import Readiness from '../components/charts/Readiness.astro';
-import { analytics, hm, today } from '../server/analytics';
+import { analytics, hm } from '../server/analytics';
+import { todayStats } from '../server/daily';
 import { pacing } from '../server/pacing';
 
 const uid = Astro.locals.user!.id;
 const a = analytics(uid),
-  t = today(uid);
+  t = todayStats(uid);
 const pace = pacing(uid, t.examDays);
 const proj = a.readiness.projection;
 const behindSys = proj ? [...proj.systems].sort((x, y) => x.projected - y.projected).slice(0, 3) : [];

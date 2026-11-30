@@ -10,6 +10,7 @@ import MarkToggle from '../../../components/MarkToggle.astro';
 import CollectMenu from '../../../components/islands/CollectMenu';
 import ReportButton from '../../../components/islands/ReportButton';
 import Thread from '../../../components/islands/Thread';
+import NextStep from '../../../components/islands/NextStep';
 import AiGenerate from '../../../components/islands/AiGenerate';
 import TopicAids, { type Aid, type AidKind } from '../../../components/islands/TopicAids';
 import { aiEnabled, cachedAid, myVote } from '../../../server/ai';
@@ -352,7 +353,10 @@ for (const k of AID_KINDS) {
         <Thread client:visible itemType="topic" itemId={t.slug} title="Discussion" />
       </section>
 
-      <nav class="mt-12 grid gap-3 sm:grid-cols-2" aria-label="More topics in this system" data-no-print>
+      <div class="mt-12" data-no-print>
+        <NextStep client:visible />
+      </div>
+      <nav class="mt-6 grid gap-3 sm:grid-cols-2" aria-label="More topics in this system" data-no-print>
         {prev ? (
           <a href={`/study/${system}/${prev.slug}`} class="panel lift p-4">
             <span class="flex items-center gap-1 text-xs text-faint">

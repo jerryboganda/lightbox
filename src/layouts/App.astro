@@ -398,6 +398,43 @@ const SHORTCUTS: [string, [string, string][]][] = [
       }).catch(() => {});
     });
   }
+  // Reading time: while one of those pages is on screen and in use (opened, scrolled, tapped or typed on in the last
+  // minute), its seconds count as study time. Sent when the page is left or hidden, and every 5 minutes.
+  if (!(window as any).lbReading) {
+    (window as any).lbReading = true;
+    let secs = 0,
+      from = 0,
+      last = 0;
+    const poke = () => (last = Date.now());
+    for (const e of ['scroll', 'keydown', 'pointerdown', 'pointermove'])
+      addEventListener(e, poke, { passive: true, capture: true });
+    document.addEventListener('astro:page-load', poke);
+    const send = () => {
+      if (secs < 10) return;
+      const body = JSON.stringify({
+        kind: 'read',
+        startedAt: from,
+        seconds: secs,
+        clientId: 'r-' + crypto.randomUUID(),
+      });
+      secs = 0;
+      fetch('/api/activity', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'content-type': 'application/json' },
+        body,
+      }).catch(() => {});
+    };
+    setInterval(() => {
+      if (!document.querySelector('[data-visit]') || document.hidden || Date.now() - last > 60_000) return;
+      if (!secs) from = Date.now();
+      secs += 5;
+      if (secs >= 300) send();
+    }, 5000);
+    addEventListener('pagehide', send);
+    document.addEventListener('visibilitychange', () => document.hidden && send());
+    document.addEventListener('astro:before-preparation', send);
+  }
   // Quiet reading view: a tap on a line (or its dot) shows the line's fact IDs; the switch changes the view.
   function syncView() {
     const view = document.documentElement.dataset.view === 'detailed' ? 'detailed' : 'quiet';

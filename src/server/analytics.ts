@@ -6,6 +6,7 @@ import { activeDays, freezeOf, frozenDays, peekStreak, STUDY_WINDOW } from './st
 import { pageKey } from '../lib/page-key';
 import { plural } from '../lib/text';
 import { DAY, dayKey, dayStart, daysUntil, weekStart } from '../lib/time';
+import { studyMinutes } from './activity';
 
 const MAX_ANSWER_MS = 10 * 60_000; // one answer never counts for more than 10 minutes
 
@@ -15,14 +16,16 @@ export interface Goals {
   mcqs: number;
   minutes: number;
   examDate: string | null;
+  /** Cards, questions and minutes follow today's plan (src/server/daily.ts) instead of the numbers here. */
+  auto: boolean;
 }
 export const GOAL_MAX = { cards: 500, mcqs: 500, minutes: 720 } as const;
 
 export function getGoals(userId: number): Goals {
-  const r = db.prepare('SELECT cards, mcqs, minutes, exam_date FROM goals WHERE user_id = ?').get(userId) as any;
+  const r = db.prepare('SELECT cards, mcqs, minutes, exam_date, auto FROM goals WHERE user_id = ?').get(userId) as any;
   return r
-    ? { cards: r.cards, mcqs: r.mcqs, minutes: r.minutes, examDate: r.exam_date }
-    : { cards: 30, mcqs: 20, minutes: 60, examDate: null };
+    ? { cards: r.cards, mcqs: r.mcqs, minutes: r.minutes, examDate: r.exam_date, auto: !!r.auto }
+    : { cards: 30, mcqs: 20, minutes: 60, examDate: null, auto: true };
 }
 
 const validDate = (s: string) => {
@@ -42,14 +45,15 @@ export function setGoals(userId: number, body: unknown): Goals | string {
   for (const k of ['cards', 'mcqs', 'minutes'] as const) {
     const n = b[k];
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > GOAL_MAX[k])
-      return `${k === 'minutes' ? 'Focus minutes' : k === 'mcqs' ? 'MCQs' : 'Cards'} must be a whole number from 0 to ${GOAL_MAX[k]}.`;
+      return `${k === 'minutes' ? 'Study minutes' : k === 'mcqs' ? 'MCQs' : 'Cards'} must be a whole number from 0 to ${GOAL_MAX[k]}.`;
   }
   const d = b.examDate === '' || b.examDate === undefined ? null : b.examDate;
   if (d !== null && (typeof d !== 'string' || !validDate(d))) return 'Exam date must be a real date (YYYY-MM-DD).';
+  // auto: true lets the plan set the numbers; numbers saved without it are the student's own.
   db.prepare(
-    `INSERT INTO goals (user_id, cards, mcqs, minutes, exam_date, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-              ON CONFLICT (user_id) DO UPDATE SET cards = excluded.cards, mcqs = excluded.mcqs, minutes = excluded.minutes, exam_date = excluded.exam_date, updated_at = excluded.updated_at`,
-  ).run(userId, b.cards, b.mcqs, b.minutes, d, now());
+    `INSERT INTO goals (user_id, cards, mcqs, minutes, exam_date, updated_at, auto) VALUES (?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT (user_id) DO UPDATE SET cards = excluded.cards, mcqs = excluded.mcqs, minutes = excluded.minutes, exam_date = excluded.exam_date, updated_at = excluded.updated_at, auto = excluded.auto`,
+  ).run(userId, b.cards, b.mcqs, b.minutes, d, now(), b.auto === true ? 1 : 0);
   return getGoals(userId);
 }
 
@@ -68,23 +72,16 @@ const answers = (userId: number, since: number) =>
     )
     .all(userId, since, userId, since) as Answer[];
 
-export function today(userId: number) {
-  const t0 = dayStart(),
-    goals = getGoals(userId);
+/** Today's goals and what is done; minutes are all study time merged (src/server/activity.ts), timer or not. */
+export function today(userId: number, goals = getGoals(userId)) {
+  const t0 = dayStart();
   const cardsDone = (
     db.prepare('SELECT COUNT(*) n FROM srs_log WHERE user_id = ? AND reviewed_at >= ?').get(userId, t0) as any
   ).n as number;
   const mcqsDone = answers(userId, t0).filter((a) => a.mode !== 'toacs').length;
-  const focus = (
-    db
-      .prepare(
-        "SELECT COALESCE(SUM(seconds), 0) s FROM study_sessions WHERE user_id = ? AND kind = 'focus' AND started_at >= ?",
-      )
-      .get(userId, t0) as any
-  ).s as number;
   return {
     goals,
-    done: { cards: cardsDone, mcqs: mcqsDone, minutes: Math.floor(focus / 60) },
+    done: { cards: cardsDone, mcqs: mcqsDone, minutes: studyMinutes(userId, t0) },
     examDays: daysUntil(goals.examDate),
   };
 }

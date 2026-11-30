@@ -286,7 +286,14 @@ export function myData(uid: number) {
       'SELECT id, front, back, fact_id factId, path, created_at createdAt FROM user_cards WHERE user_id = ? ORDER BY created_at, id',
     ),
     flashcardReviews: all(
-      'SELECT fact_id factId, rating, reviewed_at reviewedAt FROM srs_log WHERE user_id = ? ORDER BY reviewed_at, id',
+      'SELECT fact_id factId, rating, reviewed_at reviewedAt, ms FROM srs_log WHERE user_id = ? ORDER BY reviewed_at, id',
+    ),
+    readingTime: all(
+      'SELECT kind, started_at startedAt, seconds FROM active_time WHERE user_id = ? ORDER BY started_at, id',
+    ),
+    cardsPutOff: all('SELECT fact_id factId, until FROM snoozes WHERE user_id = ? ORDER BY until, fact_id'),
+    plans: all('SELECT day, minutes, steps, created_at createdAt FROM plans WHERE user_id = ? ORDER BY day').map(
+      (p: any) => ({ ...p, steps: JSON.parse(p.steps).steps }),
     ),
     mcqAttempts: all(
       'SELECT qid, choice, correct, ms, source, created_at createdAt FROM mcq_attempts WHERE user_id = ? ORDER BY created_at, id',

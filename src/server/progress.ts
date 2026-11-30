@@ -85,6 +85,11 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
   const seen = new Set(
     (db.prepare('SELECT fact_id FROM srs_cards WHERE user_id = ?').all(userId) as any[]).map((r) => r.fact_id),
   );
+  // New cards put off with "Not now" stay out until tomorrow.
+  for (const r of db.prepare('SELECT fact_id FROM snoozes WHERE user_id = ? AND until > ?').all(userId, now()) as {
+    fact_id: string;
+  }[])
+    seen.add(r.fact_id);
   const ownNew = [...own.keys()].filter((id) => !seen.has(id));
   const unseen = [
     ...ownNew,
@@ -130,7 +135,14 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
   };
 }
 
-export function srsReview(userId: number, factId: string, rating: Grade, reviewedAt: number, clientId: string) {
+export function srsReview(
+  userId: number,
+  factId: string,
+  rating: Grade,
+  reviewedAt: number,
+  clientId: string,
+  ms: number | null = null,
+) {
   const n = userCardNum(factId);
   if (n ? !db.prepare('SELECT 1 FROM user_cards WHERE id = ? AND user_id = ?').get(n, userId) : !cardByFact.has(factId))
     return false;
@@ -147,8 +159,17 @@ export function srsReview(userId: number, factId: string, rating: Grade, reviewe
                 ON CONFLICT (user_id, fact_id) DO UPDATE SET card = excluded.card, due = excluded.due`,
     ).run(userId, factId, JSON.stringify(card), card.due.getTime(), at.getTime());
     db.prepare(
-      'INSERT INTO srs_log (user_id, fact_id, rating, reviewed_at, client_id, prev, leeched) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).run(userId, factId, rating, at.getTime(), clientId || null, row?.card ?? null, leeched ? 1 : 0);
+      'INSERT INTO srs_log (user_id, fact_id, rating, reviewed_at, client_id, prev, leeched, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      userId,
+      factId,
+      rating,
+      at.getTime(),
+      clientId || null,
+      row?.card ?? null,
+      leeched ? 1 : 0,
+      ms !== null && Number.isFinite(ms) ? Math.max(0, Math.min(DAY, Math.round(ms))) : null,
+    );
     if (leeched)
       // just became a leech: it joins the weak spots (planner, Fix-it)
       db.prepare(
@@ -190,6 +211,35 @@ export function srsUndo(userId: number, clientId: string) {
     db.prepare('DELETE FROM srs_log WHERE id = ?').run(log.id);
     return true;
   })();
+}
+
+/**
+ * "Not now": a card waits until tomorrow. A due card keeps its schedule but is moved to tomorrow; a new card is
+ * left out of today's new cards. False for a card that does not exist.
+ */
+export function snooze(userId: number, factId: string) {
+  const n = userCardNum(factId);
+  if (n ? !db.prepare('SELECT 1 FROM user_cards WHERE id = ? AND user_id = ?').get(n, userId) : !cardByFact.has(factId))
+    return false;
+  const tomorrow = dayStart() + DAY;
+  if (
+    !db.prepare('UPDATE srs_cards SET due = ? WHERE user_id = ? AND fact_id = ?').run(tomorrow, userId, factId).changes
+  )
+    db.prepare(
+      'INSERT INTO snoozes (user_id, fact_id, until) VALUES (?, ?, ?) ON CONFLICT (user_id, fact_id) DO UPDATE SET until = excluded.until',
+    ).run(userId, factId, tomorrow);
+  return true;
+}
+
+/** Takes "Not now" back: the card is due (or new) again today. */
+export function unsnooze(userId: number, factId: string) {
+  db.prepare('DELETE FROM snoozes WHERE user_id = ? AND fact_id = ?').run(userId, factId);
+  db.prepare('UPDATE srs_cards SET due = ? WHERE user_id = ? AND fact_id = ? AND due = ?').run(
+    now(),
+    userId,
+    factId,
+    dayStart() + DAY,
+  );
 }
 
 // ms: time on the question (null when unknown); source: where it was answered; confidence: how sure the student was.

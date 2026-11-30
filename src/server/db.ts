@@ -377,6 +377,37 @@ const MIGRATIONS = [
   // made the card a leech, so the automatic weak mark can be taken back too.
   `ALTER TABLE srs_log ADD COLUMN prev TEXT;
    ALTER TABLE srs_log ADD COLUMN leeched INTEGER NOT NULL DEFAULT 0;`,
+  // v9: the daily flow. Time on each card, reading time reported by pages, cards put off until tomorrow ("Not now"),
+  // each day's plan kept on the server, and goals that follow the workload unless set by hand.
+  `ALTER TABLE srs_log ADD COLUMN ms INTEGER;
+   CREATE TABLE active_time (
+     id INTEGER PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     started_at INTEGER NOT NULL,
+     seconds INTEGER NOT NULL,
+     client_id TEXT UNIQUE
+   );
+   CREATE INDEX active_time_user ON active_time(user_id, started_at);
+   CREATE TABLE snoozes (
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     fact_id TEXT NOT NULL,
+     until INTEGER NOT NULL,
+     PRIMARY KEY (user_id, fact_id)
+   );
+   CREATE TABLE plans (
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     day TEXT NOT NULL,
+     minutes INTEGER NOT NULL,
+     steps TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (user_id, day)
+   );
+   ALTER TABLE goals ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+   -- Goals still at the numbers setup picked for the study time were never set by hand: let the plan set them.
+   UPDATE goals SET auto = 1
+     WHERE cards = MAX(10, MIN(300, CAST(ROUND(minutes * 0.75) AS INTEGER)))
+       AND mcqs = MAX(5, MIN(120, CAST(ROUND(minutes / 3.0) AS INTEGER)));`,
 ];
 
 function open() {

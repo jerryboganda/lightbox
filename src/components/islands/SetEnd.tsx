@@ -1,5 +1,6 @@
 // Shown under the last question of a set, so the end of a list is never a disabled button.
 import { RotateCcw, Shuffle } from 'lucide-react';
+import NextStep from './NextStep';
 
 export default function SetEnd({
   answered,
@@ -46,6 +47,7 @@ export default function SetEnd({
           </a>
         ))}
       </div>
+      <NextStep className="mt-3" />
     </section>
   );
 }
