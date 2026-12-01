@@ -3,7 +3,7 @@ import MiniSearch from 'minisearch';
 import { audit, db, now } from './db';
 import { errorText, log } from './log';
 import { notify } from './notify';
-import { dayKey, DAY } from '../lib/time';
+import { dayKey, DAY, daysUntil } from '../lib/time';
 import { text } from '../lib/text';
 import {
   factById,
@@ -19,11 +19,15 @@ import {
 import { pageKey } from '../lib/page-key';
 import { isContested } from '../lib/quiz';
 import { questionFacts } from './qlinks';
-import { grounding, type Grounded } from '../lib/grounding';
+import { answerChecks, grounding, type Checks, type Grounded } from '../lib/grounding';
 import { expandQuery } from '../lib/synonyms';
+import { getGoals, mcqTopics, weakOnly } from './analytics';
+import { getProfile } from './profile';
+import { dueMistakes } from './mistakes';
+import { LIMITS } from './personal';
 
 // AI gateway (OpenCode Go, OpenAI-compatible): grounding on Lightbox facts, per-user daily caps, a global concurrency limit and a shared cache.
-export type Kind = 'explain' | 'dispute' | 'tutor' | 'generate' | 'mistake' | 'aid' | 'coach';
+export type Kind = 'explain' | 'dispute' | 'tutor' | 'generate' | 'mistake' | 'aid' | 'coach' | 'viva';
 export interface Msg {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -54,7 +58,29 @@ export type Status = { queue: number } | { shared: true };
 export type Chunk = string | Status;
 
 /** Tuning knobs; tests shrink the waits. */
-export const AI = { concurrent: 2, queueMs: 8_000, queueMax: 8, idleMs: 45_000, history: 12, k: 10 };
+export const AI = { concurrent: 2, queueMs: 20_000, queueMax: 8, idleMs: 45_000, history: 12, k: 10, retryMs: 1500 };
+/** Thinking effort per feature: quick marking needs little, a tutor answer more, writing exam questions the most. */
+const EFFORT: Record<Kind, string> = {
+  coach: 'low',
+  viva: 'low',
+  explain: 'medium',
+  dispute: 'medium',
+  mistake: 'medium',
+  aid: 'medium',
+  tutor: 'high',
+  generate: 'max',
+};
+/** Bumped when a feature's prompt changes, so answers made with the old prompt are not served as current. */
+const PROMPT_V: Record<Kind, number> = {
+  explain: 2,
+  dispute: 1,
+  mistake: 2,
+  aid: 2,
+  tutor: 2,
+  coach: 2,
+  generate: 1,
+  viva: 1,
+};
 export const MSG = {
   off: 'AI is not configured on this server.',
   unavailable: 'AI unavailable.',
@@ -72,8 +98,9 @@ const env = () => {
     key: (process.env.OPENCODE_API_KEY ?? '').trim(),
     url: `${(process.env.AI_BASE_URL || GO).replace(/\/+$/, '')}/chat/completions`, // AI_BASE_URL: tests only
     model: process.env.AI_MODEL?.trim() || 'deepseek-v4.1-flash',
-    // Thinking effort sent as reasoning_effort (Go gateway counts thinking tokens inside max_tokens). '' omits the hint.
-    reasoning: process.env.AI_REASONING === undefined ? 'max' : process.env.AI_REASONING.trim(),
+    // Thinking effort sent as reasoning_effort (Go gateway counts thinking tokens inside max_tokens). Unset: each
+    // feature's own (EFFORT); a value applies to every feature; '' omits the hint.
+    reasoning: process.env.AI_REASONING?.trim(),
     fallback: process.env.AI_FALLBACK === 'zen' ? process.env.AI_FALLBACK_MODEL?.trim() || '' : '',
     // Providers without token streaming (e.g. UBAG's OpenAI-compatible facade) can disable
     // streaming without changing per-feature `stream` flags.
@@ -228,6 +255,8 @@ export interface CallOpts {
   temperature?: number;
   signal?: AbortSignal;
   fresh?: boolean;
+  /** An admin's pre-generation job: no daily cap and no request counted, and it never blocks the admin's own asks. */
+  job?: boolean;
 }
 export interface CallResult {
   text: string;
@@ -241,7 +270,7 @@ export interface CallResult {
 
 const cacheKey = (kind: Kind, messages: Msg[]) =>
   createHash('sha256')
-    .update(`${kind}|${env().model}|${JSON.stringify(messages)}`)
+    .update(`${kind}|v${PROMPT_V[kind]}|${env().model}|${JSON.stringify(messages)}`)
     .digest('hex');
 
 // ---- telemetry: one row per answered, cached or failed request, for the admin "AI quality" panel. Never breaks a request. ----
@@ -262,8 +291,8 @@ function logEvent(uid: number, kind: Kind, e: { cached?: boolean; ok?: boolean; 
   }
 }
 /** Records how well an answer stood on the facts and returns that grounding. */
-export function markEvent(event: number, answer: string, cites: number): Grounded {
-  const g = grounding(answer, cites);
+export function markEvent(event: number, answer: string, cites: number, invalid = 0): Grounded {
+  const g = grounding(answer, cites, invalid);
   try {
     if (event) db.prepare('UPDATE ai_events SET cites = ?, grounded = ? WHERE id = ?').run(cites, g, event);
   } catch {}
@@ -303,10 +332,13 @@ export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult>
     // The first request failed or was closed: look again, and ask ourselves if nobody else is.
   }
   const t0 = Date.now();
-  assertReady(o.userId);
-  if (busyUsers.has(o.userId)) throw new AiError(429, 'Wait for your current AI answer to finish.', undefined, 'self');
+  if (o.job) {
+    if (!c.key) throw new AiError(503, MSG.off);
+  } else assertReady(o.userId);
+  if (!o.job && busyUsers.has(o.userId))
+    throw new AiError(429, 'Wait for your current AI answer to finish.', undefined, 'self');
   const slot = new Slot();
-  busyUsers.add(o.userId);
+  if (!o.job) busyUsers.add(o.userId);
   const lead = ck !== null && !running.has(ck);
   let settle: (v: Shared) => void = () => {};
   if (lead) running.set(ck, new Promise<Shared>((r) => (settle = r)));
@@ -330,13 +362,26 @@ export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult>
   try {
     yield* queued(slot, o.signal);
     o.signal?.throwIfAborted(); // the student left while queued: nothing is sent, so nothing is counted
-    charge(o.userId, day, 1);
-    charged = true;
+    if (!o.job) {
+      charge(o.userId, day, 1);
+      charged = true;
+    }
     let res: Response | undefined,
       model = c.model,
-      err = new AiError(504, MSG.silent);
-    // Fall back to paid Zen only when Go itself failed (5xx or no answer), never on auth or rate limits.
-    for (const [url, m] of [[c.url, c.model], ...(c.fallback ? [[ZEN, c.fallback]] : [])]) {
+      err = new AiError(504, MSG.silent),
+      limited = false;
+    const effort = c.reasoning === undefined ? EFFORT[o.kind] : c.reasoning;
+    // Go once more after a short pause when it is busy or down, then fall back to paid Zen only when Go itself
+    // failed (5xx or no answer), never on auth or rate limits.
+    const tries: [string, string, number][] = [
+      [c.url, c.model, 0],
+      [c.url, c.model, AI.retryMs],
+      ...(c.fallback ? ([[ZEN, c.fallback, 0]] as [string, string, number][]) : []),
+    ];
+    for (const [url, m, wait] of tries) {
+      if (url === ZEN && limited) break;
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      o.signal?.throwIfAborted();
       idle = new AbortController();
       bump();
       try {
@@ -357,7 +402,7 @@ export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult>
             temperature: o.temperature ?? 0.3,
             response_format: o.kind === 'generate' ? { type: 'json_object' } : undefined,
             ubag_nonce: randomUUID(),
-            ...(c.reasoning ? { reasoning_effort: c.reasoning } : {}),
+            ...(effort ? { reasoning_effort: effort } : {}),
           }),
         });
         if (r.ok) {
@@ -367,7 +412,8 @@ export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult>
         }
         r.body?.cancel().catch(() => {});
         err = statusError(r.status);
-        if (r.status < 500) break;
+        limited = r.status === 429;
+        if (r.status < 500 && !limited) break;
       } catch (e) {
         if (o.signal?.aborted) throw e;
         err = new AiError(504, MSG.silent);
@@ -428,7 +474,7 @@ export async function* callModel(o: CallOpts): AsyncGenerator<Chunk, CallResult>
     if (charged && !out) charge(o.userId, day, -1);
     clearTimeout(timer);
     slot.release();
-    busyUsers.delete(o.userId);
+    if (!o.job) busyUsers.delete(o.userId);
     if (lead) {
       running.delete(ck);
       settle(null);
@@ -565,6 +611,18 @@ export const retrieve = (q: string, k = AI.k): Fact[] =>
     .map((r) => factById.get(String(r.id))!)
     .filter(Boolean);
 
+/** The facts that really bear on a question: those scoring within reach of the best match, at least `min` and
+ *  at most `max`, instead of a fixed ten. */
+export const retrieveRelevant = (q: string, min = 3, max = 6): Fact[] => {
+  const hits = searchIndex().search(expandQuery(q.slice(0, 600)));
+  const best = hits[0]?.score ?? 0;
+  return hits
+    .filter((h, i) => i < min || h.score >= best * 0.4)
+    .slice(0, max)
+    .map((r) => factById.get(String(r.id))!)
+    .filter(Boolean);
+};
+
 export const topicFacts = (t: Topic) =>
   [...new Set(t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids)))]
     .map((id) => factById.get(id)!)
@@ -592,44 +650,90 @@ export const citeInfo = (ids: string[]): Cite[] =>
     return f ? [{ id, fact: f.fact, label: f.label }] : [];
   });
 
-const RULES = `You are Lightbox Tutor, an exam tutor for FCPS-II radiology candidates in Pakistan.
+/** How an answer stands on the facts it was given: what it cited, whether every cited id was real and given, and
+ *  what a reader should double-check (sentences without a citation, numbers in none of the facts). */
+export function judge(answer: string, provided: Fact[], event = 0) {
+  const ok = provided.map((f) => f.id);
+  const ids = citeIds(answer, ok),
+    invalid = new Set(answer.match(ID_RE) ?? []).size - ids.length;
+  const cites = citeInfo(ids);
+  return {
+    cites,
+    grounded: event ? markEvent(event, answer, cites.length, invalid) : grounding(answer, cites.length, invalid),
+    checks: answerChecks(
+      answer,
+      provided.map((f) => f.fact),
+    ) as Checks,
+  };
+}
+
+export const RULES = `You are Lightbox Tutor, an exam tutor for FCPS-II radiology candidates in Pakistan.
 Use ONLY the Lightbox facts provided. Each fact starts with its id in square brackets, then its status.
 - Cite the ids you rely on in square brackets right after the sentence, like [F-M-014]. Cite only ids from the provided facts.
 - If the facts do not answer the question, say "Not covered in Lightbox notes yet." and suggest what to look up (a textbook chapter or guideline) instead of answering from memory.
 - Never invent numbers, statistics, doses, criteria or references.
 - When you use a fact marked UNCHECKED or DISPUTED, say so.
-- Be concise and exam-focused. Plain text only: short paragraphs, "- " bullet lists and **bold** for key terms. No headings, tables, links or HTML.`;
+- Say only what the facts support. When they are few, a short answer is right; do not pad it.
+- Be concise and exam-focused. Plain text only: short paragraphs, "- " bullet lists and **bold** for key terms. No headings, links or HTML, and no table unless the student asks for one (then a Markdown table with | pipes).`;
+
+/** Past-paper questions linked to each fact (src/server/qlinks.ts via the topic map), built on first use. */
+let factQs: Map<string, string[]> | undefined;
+const pastStems = (qids: string[]) =>
+  qids
+    .map((q) => mcqById.get(q))
+    .filter((m): m is NonNullable<typeof m> => !!m && m.stem.length > 20)
+    .slice(0, 4)
+    .map((m) => `- ${m.qid}: ${m.stem.replace(/\s+/g, ' ').slice(0, 220)}`)
+    .join('\n');
+const questionsOnFact = (id: string) => {
+  factQs ??= (() => {
+    const m = new Map<string, string[]>();
+    for (const q of mcqs) for (const f of questionFacts(q.qid)) m.set(f.id, [...(m.get(f.id) ?? []), q.qid]);
+    return m;
+  })();
+  return factQs.get(id) ?? [];
+};
 
 /** What every answer reports about its request. */
 const outcome = (r: CallResult) => ({ quota: r.quota, ...(r.cut && { cut: true }) });
 
 // ---- explain this fact ----
-export async function* explainFact(
-  uid: number,
-  factId: string,
-  fresh = false,
-  signal?: AbortSignal,
-): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
-  const f = factById.get(factId);
-  if (!f) throw new AiError(404, 'Fact not found.');
+function explainPrompt(f: Fact) {
   const near = [
     ...facts.filter((x) => x !== f && x.topics.some((s) => f.topics.includes(s))),
     ...facts.filter((x) => x !== f && x.file === f.file && x.unit === f.unit),
   ];
   const rel = [...new Set(near)].slice(0, 10);
+  const asked = pastStems(questionsOnFact(f.id));
   const messages: Msg[] = [
     { role: 'system', content: RULES },
     {
       role: 'user',
       content:
         `Fact to explain:\n${factLine(f)}\n\nOther Lightbox facts from the same topic or page:\n${rel.map(factLine).join('\n') || '(none)'}\n\n` +
+        (asked ? `Past-paper questions on this fact:\n${asked}\n\n` : '') +
         `Explain fact [${f.id}] to a candidate revising for the exam, in under 160 words, in exactly this shape:
 **Why it matters:** one or two sentences.
-**How it is examined:** one or two sentences on how MCQs or TOACS stations test it.
+**How it is examined:** one or two sentences on how MCQs or TOACS stations test it${asked ? ', using the past-paper questions above' : ''}.
 **Memory hook:** one short mnemonic or picture to remember it.
 **Related:** up to three ids of the other facts above worth revising with it, each in square brackets, or "none".`,
     },
   ];
+  return { messages, provided: [f, ...rel] };
+}
+
+export async function* explainFact(
+  uid: number,
+  factId: string,
+  fresh = false,
+  signal?: AbortSignal,
+): AsyncGenerator<
+  Chunk,
+  { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; checks: Checks; cut?: boolean }
+> {
+  const f = factById.get(factId);
+  if (!f) throw new AiError(404, 'Fact not found.');
+  const { messages, provided } = explainPrompt(f);
   // Thinking tokens share max_tokens on the Go gateway, so the ceilings leave room for the reasoning pass.
   const r = yield* callModel({
     kind: 'explain',
@@ -642,9 +746,27 @@ export async function* explainFact(
     fresh,
     signal,
   });
-  const cites = citeInfo(citeIds(r.text, [f.id, ...rel.map((x) => x.id)]));
-  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
+  return { cached: r.cached, ...outcome(r), ...judge(r.text, provided, r.event) };
 }
+
+/** The memory hook from the shared explanation of a fact, if someone already made it; never makes a request. */
+export function cachedHook(factId: string): string | null {
+  const f = factById.get(factId);
+  if (!f) return null;
+  const hit = db
+    .prepare('SELECT body FROM ai_cache WHERE key = ?')
+    .get(cacheKey('explain', explainPrompt(f).messages)) as { body: string } | undefined;
+  const line = hit?.body.match(/\*\*Memory hook:\*\*\s*([^\n]+)/)?.[1];
+  return line
+    ? line
+        .replace(ID_CITE, '')
+        .replace(/\*\*/g, '')
+        .replace(/\s+([.,;])/g, '$1')
+        .trim()
+        .replace(/[.\s]+$/, '')
+    : null;
+}
+const ID_CITE = /\s*\[F-[A-Z]+-\d{3}[a-z]?(?:\s*,\s*F-[A-Z]+-\d{3}[a-z]?)*\]/g;
 
 // ---- dispute summaries: only the item's recorded fields ----
 const lines = (rows: [string, string | undefined][]) =>
@@ -732,13 +854,7 @@ const VERDICT_MEANING: Record<string, string> = {
   'KEY WRONG': 'the sources contradict the printed key',
 };
 
-export async function* explainMistake(
-  uid: number,
-  qid: string,
-  choice: string,
-  fresh = false,
-  signal?: AbortSignal,
-): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
+function mistakePrompt(qid: string, choice: string) {
   const m = mcqById.get(qid);
   if (!m || !m.key || !Object.hasOwn(m.options, m.key)) throw new AiError(404, 'That question has no answer key.');
   if (!Object.hasOwn(m.options, choice) || choice === m.key)
@@ -789,6 +905,20 @@ Use only the record and the facts. If they do not explain it, say "Not covered i
       content: `${record}\n\nLightbox facts that may help:\n${near.map(factLine).join('\n') || '(none)'}\n\n${ask}`,
     },
   ];
+  return { messages, provided: near };
+}
+
+export async function* explainMistake(
+  uid: number,
+  qid: string,
+  choice: string,
+  fresh = false,
+  signal?: AbortSignal,
+): AsyncGenerator<
+  Chunk,
+  { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; checks: Checks; cut?: boolean }
+> {
+  const { messages, provided } = mistakePrompt(qid, choice);
   const r = yield* callModel({
     kind: 'mistake',
     userId: uid,
@@ -800,13 +930,7 @@ Use only the record and the facts. If they do not explain it, say "Not covered i
     fresh,
     signal,
   });
-  const cites = citeInfo(
-    citeIds(
-      r.text,
-      near.map((x) => x.id),
-    ),
-  );
-  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
+  return { cached: r.cached, ...outcome(r), ...judge(r.text, provided, r.event) };
 }
 
 // ---- tutor chats ----
@@ -897,11 +1021,46 @@ export function chatMessages(uid: number, id: number): ChatMessage[] | null {
       vote: -1 | 1 | null;
     }[]
   ).map(({ vote, ...m }) => {
-    const cites = citeInfo(parseIds(m.cites));
-    return m.role === 'assistant'
-      ? { ...m, cites, grounded: grounding(m.content, cites.length), ...(vote ? { vote } : {}) }
-      : { ...m, cites };
+    const ids = parseIds(m.cites);
+    if (m.role !== 'assistant') return { ...m, cites: citeInfo(ids) };
+    const j = judge(m.content, ids.map((id) => factById.get(id)!).filter(Boolean));
+    return { ...m, ...j, ...(vote ? { vote } : {}) };
   });
+}
+
+/** A few lines about the student for the tutor's prompt, from data already on the server (no extra request). */
+function learnerCard(uid: number) {
+  const g = getGoals(uid),
+    days = daysUntil(g.examDate);
+  const weak = weakOnly(uid)
+    .slice(0, 4)
+    .map((w) => w.title);
+  const forgets = [
+    ...new Set(
+      (
+        db
+          .prepare(
+            "SELECT fact_id FROM srs_cards WHERE user_id = ? AND json_extract(card, '$.lapses') >= 4 ORDER BY json_extract(card, '$.lapses') DESC LIMIT 6",
+          )
+          .all(uid) as { fact_id: string }[]
+      ).flatMap((r) => (factById.get(r.fact_id)?.topics ?? []).map((s) => topicBySlug.get(s)?.title ?? '')),
+    ),
+  ]
+    .filter(Boolean)
+    .slice(0, 3);
+  const due = (
+    db.prepare('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?').get(uid, now()) as {
+      n: number;
+    }
+  ).n;
+  const parts = [
+    days !== null && days >= 0 ? `exam in ${days} days` : 'no exam date set',
+    `studies about ${getProfile(uid).minutes} minutes a day`,
+    weak.length ? `weak topics: ${weak.join('; ')}` : '',
+    forgets.length ? `keeps forgetting cards on ${forgets.join('; ')}` : '',
+    `${due} cards and ${dueMistakes(uid).length} past mistakes due`,
+  ].filter(Boolean);
+  return `\nAbout the student (pitch the answer to them; do not repeat this back): ${parts.join('; ')}.`;
 }
 
 // A short question, or one that starts like a follow-up, keeps the facts the last answer cited in view.
@@ -914,7 +1073,10 @@ export async function* tutorReply(
   chatId: number,
   input: { text?: unknown; retry?: unknown },
   signal?: AbortSignal,
-): AsyncGenerator<Chunk, { id: number; cites: Cite[]; quota: Quota; grounded: Grounded; cut?: boolean }> {
+): AsyncGenerator<
+  Chunk,
+  { id: number; cites: Cite[]; quota: Quota; grounded: Grounded; checks: Checks; cut?: boolean }
+> {
   const chat = getChat(uid, chatId);
   if (!chat) throw new AiError(404, 'Chat not found.');
   // The question is saved before any AI check, so { retry: true } can always answer it later (after a cap, outage or stop).
@@ -957,19 +1119,19 @@ export async function* tutorReply(
   for (const f of pinned)
     for (const x of facts) if (x.file === f.file && x.unit === f.unit && pool.size < 8) pool.set(x.id, x);
   const ask = question.content.trim();
-  if (ask.length < 60 || FOLLOW_UP.test(ask)) {
-    const before = db
-      .prepare(
-        "SELECT cites FROM ai_messages WHERE chat_id = ? AND role = 'assistant' AND id != ? ORDER BY id DESC LIMIT 1",
-      )
-      .get(chatId, stale) as { cites: string | null } | undefined;
-    for (const id of parseIds(before?.cites ?? '[]').slice(0, 4)) {
-      const f = factById.get(id);
-      if (f && pool.size < 12) pool.set(f.id, f);
-    }
+  // What the last answer cited stays in view: a few facts always, more for a short or follow-up question.
+  const before = db
+    .prepare(
+      "SELECT cites FROM ai_messages WHERE chat_id = ? AND role = 'assistant' AND id != ? ORDER BY id DESC LIMIT 1",
+    )
+    .get(chatId, stale) as { cites: string | null } | undefined;
+  for (const id of parseIds(before?.cites ?? '[]').slice(0, ask.length < 60 || FOLLOW_UP.test(ask) ? 6 : 3)) {
+    const f = factById.get(id);
+    if (f && pool.size < 12) pool.set(f.id, f);
   }
-  for (const f of topic ? topicFacts(topic).slice(0, 14) : []) if (pool.size < 22) pool.set(f.id, f);
-  for (const f of retrieve(`${question.content} ${prev}`, AI.k)) if (pool.size < 22) pool.set(f.id, f);
+  for (const f of topic ? topicFacts(topic).slice(0, 10) : []) if (pool.size < 18) pool.set(f.id, f);
+  // The question and the one before it, searched together; only the facts that really match go in.
+  for (const f of retrieveRelevant(`${question.content} ${prev}`)) if (pool.size < 22) pool.set(f.id, f);
   const line = (f: Fact) =>
     factLine(f) +
     (pinned.includes(f)
@@ -980,6 +1142,7 @@ export async function* tutorReply(
       role: 'system',
       content:
         RULES +
+        learnerCard(uid) +
         (topic ? `\nThis chat is about the Lightbox topic "${topic.title}".` : '') +
         (pinned.length
           ? `\nThe student selected ${pinned.map((f) => `[${f.id}]`).join(', ')} in their notes: answer about that passage first and use the other facts only as support.`
@@ -1028,11 +1191,54 @@ export async function* tutorReply(
     saved = true;
     // A cut-off answer is saved like a stopped one, so it reads as incomplete after a reload too.
     const s = save(r.value.cut ? `${answer.trimEnd()} …` : answer);
-    return { ...s, ...outcome(r.value), grounded: markEvent(r.value.event, answer, s.cites.length) };
+    return { ...outcome(r.value), ...judge(answer, [...pool.values()], r.value.event), ...s };
   } finally {
     await it.return(undefined as never); // frees the gateway slot if the student pressed stop
     if (!saved && answer.trim()) save(`${answer.trimEnd()} …`);
   }
+}
+
+/**
+ * "Save to my notes": appends a tutor answer, labelled as unverified AI, to the member's note on the chat's topic, or
+ * on the first fact it cited. Returns where it went, or an error.
+ */
+export function saveAnswerToNotes(
+  uid: number,
+  messageId: number,
+): { type: 'topic' | 'fact'; id: string; href: string } | { error: string } {
+  const m = db
+    .prepare(
+      "SELECT m.content, m.cites, c.context FROM ai_messages m JOIN ai_chats c ON c.id = m.chat_id WHERE m.id = ? AND m.role = 'assistant' AND c.user_id = ?",
+    )
+    .get(messageId, uid) as { content: string; cites: string | null; context: string | null } | undefined;
+  if (!m) return { error: 'Answer not found.' };
+  const topic = m.context?.startsWith('topic:') ? topicBySlug.get(m.context.slice(6)) : undefined;
+  const fact = topic
+    ? undefined
+    : parseIds(m.cites ?? '[]')
+        .map((id) => factById.get(id))
+        .find(Boolean);
+  const target = topic
+    ? { type: 'topic' as const, id: topic.slug, href: `/study/${topic.system}/${topic.slug}` }
+    : fact
+      ? { type: 'fact' as const, id: fact.id, href: `/facts/${fact.id}` }
+      : null;
+  if (!target) return { error: 'This answer is not about a topic or a cited fact, so copy it instead.' };
+  const old = (
+    db
+      .prepare('SELECT body FROM notes WHERE user_id = ? AND item_type = ? AND item_id = ?')
+      .get(uid, target.type, target.id) as { body: string } | undefined
+  )?.body;
+  const add = `AI tutor (not verified), ${dayKey(now())}:\n${m.content.replace(/\*\*/g, '').trim()}`;
+  const body = old ? `${old.trimEnd()}\n\n${add}` : add;
+  if (body.length > LIMITS.note)
+    return { error: `Your note there is full (${LIMITS.note} characters). Make room first.` };
+  const t = now();
+  db.prepare(
+    `INSERT INTO notes (user_id, item_type, item_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (user_id, item_type, item_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
+  ).run(uid, target.type, target.id, body, t, t);
+  return target;
 }
 
 // ---- topic aids: a recap, memory hooks and exam angles per topic, made once and shared with the class ----
@@ -1056,7 +1262,7 @@ Only encode facts given above; do not invent a mnemonic for anything they do not
 **MCQ angles:** 2 to 4 "- " bullets on what a stem would test and the trap in it, citing ids.
 **TOACS:** 1 to 3 "- " bullets on what an image station would show and the answer expected, citing ids.
 **Common traps:** 1 or 2 "- " bullets.
-Do not claim particular past papers or how often anything was asked.`,
+Do not claim any past paper that is not listed above, or how often anything was asked.`,
   },
 };
 export const isAidKind = (k: unknown): k is AidKind => typeof k === 'string' && Object.hasOwn(AIDS, k);
@@ -1066,25 +1272,34 @@ function aidPrompt(slug: string, kind: AidKind) {
   if (!t) throw new AiError(404, 'Topic not found.');
   const fs = topicFacts(t).slice(0, 30);
   if (!fs.length) throw new AiError(400, 'This topic has no facts yet.');
+  const asked =
+    kind === 'examined' ? pastStems(mcqs.filter((m) => mcqTopics.get(m.qid)?.includes(slug)).map((m) => m.qid)) : '';
   const messages: Msg[] = [
     { role: 'system', content: RULES },
     {
       role: 'user',
-      content: `Lightbox topic: ${t.title}${t.oneLiner ? ` (${t.oneLiner})` : ''}\nIts facts:\n${fs.map(factLine).join('\n')}\n\n${AIDS[kind].ask}`,
+      content:
+        `Lightbox topic: ${t.title}${t.oneLiner ? ` (${t.oneLiner})` : ''}\nIts facts:\n${fs.map(factLine).join('\n')}\n\n` +
+        `These ${fs.length} facts are all the notes have on this topic: use only them, and keep the aid short when they are few.\n` +
+        (asked
+          ? `Past-paper questions on this topic (real; base the MCQ angles on them and name them by id):\n${asked}\n`
+          : '') +
+        `\n${AIDS[kind].ask}`,
     },
   ];
-  return { messages, ids: fs.map((f) => f.id) };
+  return { messages, provided: fs };
 }
 
 /** An aid someone already made, read without a request so the reader can show it straight away. */
-export function cachedAid(slug: string, kind: AidKind): { text: string; cites: Cite[]; grounded: Grounded } | null {
+export function cachedAid(
+  slug: string,
+  kind: AidKind,
+): { text: string; cites: Cite[]; grounded: Grounded; checks: Checks } | null {
   try {
     const p = aidPrompt(slug, kind);
     const hit = db.prepare('SELECT body FROM ai_cache WHERE key = ?').get(cacheKey('aid', p.messages)) as
       { body: string } | undefined;
-    if (!hit) return null;
-    const cites = citeInfo(citeIds(hit.body, p.ids));
-    return { text: hit.body, cites, grounded: grounding(hit.body, cites.length) };
+    return hit ? { text: hit.body, ...judge(hit.body, p.provided) } : null;
   } catch {
     return null;
   }
@@ -1096,7 +1311,10 @@ export async function* topicAid(
   kind: AidKind,
   fresh = false,
   signal?: AbortSignal,
-): AsyncGenerator<Chunk, { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; cut?: boolean }> {
+): AsyncGenerator<
+  Chunk,
+  { cites: Cite[]; cached: boolean; quota: Quota; grounded: Grounded; checks: Checks; cut?: boolean }
+> {
   const p = aidPrompt(slug, kind);
   const r = yield* callModel({
     kind: 'aid',
@@ -1109,8 +1327,7 @@ export async function* topicAid(
     fresh,
     signal,
   });
-  const cites = citeInfo(citeIds(r.text, p.ids));
-  return { cites, cached: r.cached, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length) };
+  return { cached: r.cached, ...outcome(r), ...judge(r.text, p.provided, r.event) };
 }
 
 // ---- TOACS coach: compares a student's private answer with the station's facts and suggests a grade ----
@@ -1118,8 +1335,8 @@ export type CoachGrade = 'got' | 'partial' | 'missed';
 export const COACH_TEXT = 1500;
 const GRADE_WORD = /\b(not (?:got|yet)|got it|got|partly|partial(?:ly)?|missed)\b/i;
 /** The first grade word on the "Suggested grade:" line, so "Got it, nothing important missed" reads as Got it. */
-export const coachGrade = (answer: string): CoachGrade | null => {
-  const line = answer.match(/suggested grade:?\**\s*:?\s*([^\n]*)/i)?.[1] ?? '';
+export const coachGrade = (answer: string, label = 'suggested grade'): CoachGrade | null => {
+  const line = answer.match(new RegExp(`${label}:?\\**\\s*:?\\s*([^\\n]*)`, 'i'))?.[1] ?? '';
   const word = line.match(GRADE_WORD)?.[1].toLowerCase();
   if (!word) return null;
   return word.startsWith('part') ? 'partial' : word === 'missed' || word.startsWith('not') ? 'missed' : 'got';
@@ -1130,25 +1347,33 @@ export async function* coachAnswer(
   station: { caption: string; facts: { id: string }[] },
   answer: unknown,
   signal?: AbortSignal,
-): AsyncGenerator<Chunk, { cites: Cite[]; quota: Quota; grounded: Grounded; grade: CoachGrade | null; cut?: boolean }> {
+): AsyncGenerator<
+  Chunk,
+  { cites: Cite[]; quota: Quota; grounded: Grounded; checks: Checks; grade: CoachGrade | null; cut?: boolean }
+> {
   const a = text(answer, COACH_TEXT);
   if (!a || a.length < 3) throw new AiError(400, `Write your answer first (up to ${COACH_TEXT} characters).`);
   const fs = station.facts
     .map((f) => factById.get(f.id))
     .filter((f): f is Fact => !!f)
     .slice(0, 12);
-  if (!fs.length) throw new AiError(400, 'This station has no facts to check your answer against.');
+  if (!fs.length && !station.caption.trim())
+    throw new AiError(400, 'This station has nothing to check your answer against.');
+  // Stations without Lightbox facts are marked against the caption alone.
+  const basis = fs.length
+    ? `Facts for this image:\n${fs.map(factLine).join('\n')}`
+    : 'There are no Lightbox facts for this image yet: mark against the caption alone and cite nothing.';
   const messages: Msg[] = [
     {
       role: 'system',
       content:
         RULES +
-        '\nYou are marking a TOACS image station. Judge the answer only against the facts given; be fair to wording that means the same thing.',
+        `\nYou are marking a TOACS image station. Judge the answer only against the ${fs.length ? 'facts given' : 'station caption'}; be fair to wording that means the same thing.`,
     },
     {
       role: 'user',
       content:
-        `Station caption: ${station.caption}\nFacts for this image:\n${fs.map(factLine).join('\n')}\n\nThe candidate wrote:\n"""${a}"""\n\n` +
+        `Station caption: ${station.caption}\n${basis}\n\nThe candidate wrote:\n"""${a}"""\n\n` +
         `Mark it in under 140 words, in exactly this shape:
 **Suggested grade:** Got it, Partly or Missed.
 **You got:** what they said that matches the facts, citing ids, or "Nothing yet."
@@ -1166,13 +1391,7 @@ export async function* coachAnswer(
     temperature: 0.1,
     signal,
   });
-  const cites = citeInfo(
-    citeIds(
-      r.text,
-      fs.map((f) => f.id),
-    ),
-  );
-  return { cites, ...outcome(r), grounded: markEvent(r.event, r.text, cites.length), grade: coachGrade(r.text) };
+  return { ...outcome(r), ...judge(r.text, fs, r.event), grade: coachGrade(r.text) };
 }
 
 // ---- thumbs up/down on AI answers: one vote per person per answer; 0 clears it ----
@@ -1197,25 +1416,120 @@ const refOk: Record<FeedbackKind, (uid: number, ref: string) => boolean> = {
   },
   coach: (_, ref) => /^\d+:.{1,150}$/.test(ref),
 };
-export function setFeedback(uid: number, kind: unknown, ref: unknown, vote: unknown): string | null {
+/** Why an answer was marked down; asked after a thumbs-down. */
+export const DOWN_REASONS = ['wrong', 'unclear', 'unsourced', 'long', 'other'] as const;
+/** At this net score (votes on the current version only) a shared answer is dropped and made again on next open. */
+const REGENERATE_AT = -2;
+const bodyHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+
+export type SharedKind = 'explain' | 'aid' | 'mistake';
+/** The prompt behind a shared answer: a fact id, "slug:aid kind" or "qid:chosen option". */
+function sharedPrompt(kind: string, ref: string): { messages: Msg[] } | undefined {
+  if (kind === 'explain') {
+    const f = factById.get(ref);
+    return f ? explainPrompt(f) : undefined;
+  }
+  if (kind === 'aid') {
+    const [s, k] = ref.split(':');
+    return isAidKind(k) ? aidPrompt(s, k) : undefined;
+  }
+  if (kind === 'mistake') {
+    const [q, c] = ref.split(':');
+    return mistakePrompt(q, c ?? '');
+  }
+}
+/** True when the class already has this shared answer. */
+export const isShared = (kind: SharedKind, ref: string) => sharedAnswer(kind, ref) !== null;
+/** Makes one shared answer for the class as part of an admin's pre-generation job. True when it was kept. */
+export async function prewarmOne(uid: number, kind: SharedKind, ref: string) {
+  const p = sharedPrompt(kind, ref);
+  if (!p) throw new AiError(404, 'Unknown item.');
+  const g = callModel({
+    kind,
+    userId: uid,
+    session: 'lightbox-prewarm',
+    messages: p.messages,
+    stream: true,
+    maxTokens: kind === 'explain' ? 1400 : 1600,
+    temperature: kind === 'aid' ? 0.3 : 0.2,
+    job: true,
+  });
+  let r = await g.next();
+  while (!r.done) r = await g.next();
+  return !r.value.cut;
+}
+
+/** The cache entry behind a shared answer (explain, aid, mistake) and a hash of its current text. */
+function sharedAnswer(kind: string, ref: string): { key: string; hash: string } | null {
+  try {
+    const p = sharedPrompt(kind, ref);
+    if (!p) return null;
+    const key = cacheKey(kind as Kind, p.messages);
+    const hit = db.prepare('SELECT body FROM ai_cache WHERE key = ?').get(key) as { body: string } | undefined;
+    return hit ? { key, hash: bodyHash(hit.body) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setFeedback(uid: number, kind: unknown, ref: unknown, vote: unknown, reason?: unknown): string | null {
   if (typeof kind !== 'string' || !(FEEDBACK_KINDS as readonly string[]).includes(kind)) return 'Unknown kind.';
   if (typeof ref !== 'string' || !ref || ref.length > 160 || !refOk[kind as FeedbackKind](uid, ref))
     return 'Unknown answer.';
+  if (reason !== undefined && reason !== null && !(DOWN_REASONS as readonly unknown[]).includes(reason))
+    return 'Unknown reason.';
   if (vote === 0) {
     db.prepare('DELETE FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').run(uid, kind, ref);
     return null;
   }
   if (vote !== 1 && vote !== -1) return 'Vote must be 1, -1 or 0.';
+  const shared = sharedAnswer(kind, ref);
   db.prepare(
-    'INSERT INTO ai_feedback (user_id, kind, ref, vote, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, kind, ref) DO UPDATE SET vote = excluded.vote, created_at = excluded.created_at',
-  ).run(uid, kind, ref, vote, now());
+    `INSERT INTO ai_feedback (user_id, kind, ref, vote, created_at, reason, answer) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (user_id, kind, ref) DO UPDATE SET vote = excluded.vote, created_at = excluded.created_at,
+       reason = COALESCE(excluded.reason, CASE WHEN excluded.vote = -1 THEN reason END), answer = excluded.answer`,
+  ).run(
+    uid,
+    kind,
+    ref,
+    vote,
+    now(),
+    vote === -1 ? ((reason as string | undefined) ?? null) : null,
+    shared?.hash ?? null,
+  );
+  if (shared) {
+    // Votes cast before versions were kept count for the answer that was current then.
+    db.prepare('UPDATE ai_feedback SET answer = ? WHERE kind = ? AND ref = ? AND answer IS NULL').run(
+      shared.hash,
+      kind,
+      ref,
+    );
+    const net = (
+      db
+        .prepare('SELECT COALESCE(SUM(vote), 0) n FROM ai_feedback WHERE kind = ? AND ref = ? AND answer = ?')
+        .get(kind, ref, shared.hash) as { n: number }
+    ).n;
+    if (net <= REGENERATE_AT) {
+      db.prepare('DELETE FROM ai_cache WHERE key = ?').run(shared.key);
+      log('info', 'ai', {
+        message: `shared ${kind} answer ${ref} dropped at net ${net}; the next reader gets a new one`,
+      });
+    }
+  }
   return null;
 }
-export const myVote = (uid: number, kind: FeedbackKind, ref: string) =>
-  (
-    db.prepare('SELECT vote FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?').get(uid, kind, ref) as
-      { vote: -1 | 1 } | undefined
-  )?.vote ?? 0;
+/** The member's vote on an answer; for a shared answer, only a vote on its current version counts. */
+export function myVote(uid: number, kind: FeedbackKind, ref: string) {
+  const r = db
+    .prepare('SELECT vote, answer FROM ai_feedback WHERE user_id = ? AND kind = ? AND ref = ?')
+    .get(uid, kind, ref) as { vote: -1 | 1; answer: string | null } | undefined;
+  if (!r) return 0;
+  if (r.answer && (kind === 'explain' || kind === 'aid' || kind === 'mistake')) {
+    const cur = sharedAnswer(kind, ref);
+    if (!cur || cur.hash !== r.answer) return 0;
+  }
+  return r.vote;
+}
 
 // ---- generated MCQs ----
 export interface GenMcq {

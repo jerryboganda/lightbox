@@ -1,4 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+// Counts come from the content export, not the tests.
+const stats = JSON.parse(readFileSync('src/data/stats.json', 'utf8')) as {
+  facts: number;
+  unchecked: number;
+  anki: number;
+};
 import fs from 'node:fs';
 
 // Links that open exactly what they name, and screens that say what went wrong instead of loading forever.
@@ -13,7 +20,7 @@ const openPalette = async (page: Page, isMobile: boolean) => {
   await page.waitForLoadState('networkidle');
   if (isMobile) await page.getByRole('button', { name: /Search/ }).click();
   else await page.keyboard.press('Control+k');
-  return page.getByPlaceholder(/Search 463 facts/);
+  return page.getByPlaceholder(new RegExp(`Search ${stats.facts} facts`));
 };
 /** Fails the first request to `path`, then lets the rest through. */
 const failOnce = async (page: Page, path: string) => {
@@ -58,7 +65,7 @@ test('a fact list that fails to load offers a retry', async ({ page }) => {
   await page.goto('/facts');
   await expect(page.getByRole('alert')).toContainText('Could not load the facts');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText(/Showing \d+ of 463 facts/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`Showing \\d+ of ${stats.facts} facts`))).toBeVisible();
 });
 
 const startExam = async (page: Page, data: object) => {

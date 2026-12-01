@@ -121,7 +121,7 @@ function AiMistake({
             {s.phase === 'done' && !revealing && (
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                 <CutOff cut={s.done?.cut} onAgain={() => start()} />
-                <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
+                <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} checks={s.done?.checks} />
                 <p className="ai-note">
                   {s.done?.cached ? 'Shared with the class · no AI request used' : quotaText(s.done?.quota)}
                 </p>

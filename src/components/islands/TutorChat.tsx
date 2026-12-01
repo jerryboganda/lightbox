@@ -12,7 +12,9 @@ import {
   Layers,
   Lightbulb,
   ListChecks,
+  NotebookPen,
   PanelLeft,
+  Table2,
   Pencil,
   RotateCcw,
   Sparkles,
@@ -25,7 +27,7 @@ import {
 import { toast } from '../../scripts/toast';
 import { reduced } from '../../scripts/motion';
 import { takeAsk } from '../../lib/askAi';
-import type { Grounded } from '../../lib/grounding';
+import type { Checks, Grounded } from '../../lib/grounding';
 import type { AiCode, Status } from '../../server/ai';
 import {
   AiState,
@@ -59,6 +61,7 @@ export interface SavedMsg {
   content: string;
   cites: CiteInfo[];
   grounded?: Grounded;
+  checks?: Checks;
   vote?: -1 | 1;
 }
 export interface TutorChatProps {
@@ -77,6 +80,7 @@ interface Msg {
   content: string;
   cites: CiteInfo[] | null;
   grounded?: Grounded;
+  checks?: Checks;
   vote?: -1 | 1;
   fresh?: boolean;
   stopped?: boolean;
@@ -98,6 +102,7 @@ const toMsg = (m: SavedMsg): Msg => ({
   content: m.content,
   cites: m.cites,
   grounded: m.grounded,
+  checks: m.checks,
   vote: m.vote,
 });
 // One-tap next steps under the latest answer: three follow-up questions, then actions on the facts it cited.
@@ -105,6 +110,12 @@ const FOLLOW = [
   { q: 'How is this examined? Give the likely MCQ and TOACS angles.', label: 'How is it examined?', Icon: Target },
   { q: 'Give me a memory hook for the key points above.', label: 'Memory hook', Icon: Lightbulb },
   { q: 'What are the key differentials and how do I tell them apart?', label: 'Key differentials', Icon: ListChecks },
+];
+// Reshape the last answer: the same facts, said another way.
+const RESHAPE = [
+  { q: 'Say that again more simply, in fewer words, for a quick revision.', label: 'Simpler' },
+  { q: 'Go deeper on that: the mechanism and the exam traps, from the same facts.', label: 'Deeper' },
+  { q: 'Put that answer in a table.', label: 'As a table', table: true },
 ];
 const plain = (s: string) => s.replace(/\*\*/g, '');
 let seq = 0;
@@ -250,6 +261,12 @@ function NextSteps({ ids, onAsk }: { ids: string[]; onAsk: (q: string) => void }
   };
   return (
     <div className="ai-chips mt-3" role="group" aria-label="Next steps">
+      {RESHAPE.map(({ q, label, table }) => (
+        <button key={label} type="button" className="ai-chip" onClick={() => onAsk(q)}>
+          {table && <Table2 size={13} aria-hidden="true" />}
+          {label}
+        </button>
+      ))}
       {FOLLOW.map(({ q, label, Icon }) => (
         <button key={label} type="button" className="ai-chip" onClick={() => onAsk(q)}>
           <Icon size={13} aria-hidden="true" />
@@ -300,6 +317,23 @@ function Message({
   const live = m.phase === 'wait' || m.phase === 'stream';
   const revealing = shown.length < m.content.length;
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const saveNote = async () => {
+    setSaving(true);
+    const r = await fetch('/api/ai/save-note', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: m.id }),
+    }).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    setSaving(false);
+    if (r?.ok && j?.href)
+      toast(`Saved to your notes on this ${j.type}, labelled as AI`, 'ok', {
+        label: 'Open',
+        run: () => (location.href = j.href),
+      });
+    else toast(j?.error ?? 'Could not save to your notes. Check your connection.', 'bad');
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(plain(m.content));
@@ -359,7 +393,7 @@ function Message({
             {m.stopped ? (
               <span className="ai-note">Stopped · the answer is incomplete</span>
             ) : m.grounded ? (
-              <Grounding grounded={m.grounded} cites={n} />
+              <Grounding grounded={m.grounded} cites={n} checks={m.checks} />
             ) : (
               <span className="ai-note">
                 {n ? `Grounded on ${n} cited fact${n === 1 ? '' : 's'}` : 'No Lightbox fact cited. Treat with care.'}
@@ -367,6 +401,18 @@ function Message({
             )}
             <span className="ml-auto flex items-center gap-1">
               {m.id !== undefined && <Thumbs kind="tutor" refId={String(m.id)} initial={m.vote ?? 0} />}
+              {m.id !== undefined && (
+                <button
+                  type="button"
+                  className="tc-ib"
+                  onClick={saveNote}
+                  disabled={saving}
+                  aria-label="Save to my notes"
+                  title="Save to my notes (labelled as AI)"
+                >
+                  <NotebookPen size={14} aria-hidden="true" />
+                </button>
+              )}
               <button type="button" className="tc-ib" onClick={copy} aria-label="Copy answer">
                 {copied ? (
                   <Check size={14} className="text-ok" aria-hidden="true" />
@@ -502,6 +548,7 @@ function TutorChat(p: TutorChatProps) {
         cites: r.done?.cites ?? [],
         id: r.done?.id,
         grounded: r.done?.grounded,
+        checks: r.done?.checks,
         cut: r.done?.cut,
       }));
       if (r.done?.quota) setQuota(r.done.quota);

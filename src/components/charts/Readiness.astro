@@ -5,6 +5,8 @@ interface Part {
   weight: number;
   value: number | null;
   note: string;
+  /** What raises this part, and by about how many readiness points. */
+  action?: { label: string; href: string; adds: number };
 }
 interface Props {
   score: number;
@@ -57,12 +59,27 @@ const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v * 100)}%
           <span style={`--w:${p.value ?? 0};--i:${i}`}></span>
         </span>
         {!compact && <p class="rdy-note">{p.note}</p>}
+        {!compact && p.action && (
+          <a href={p.action.href} class="rdy-act">
+            {p.action.label}
+            {p.action.adds > 0 && <span class="num"> · about +{p.action.adds}</span>}
+          </a>
+        )}
       </li>
     ))}
   </ul>
 </div>
 
 <style>
+  .rdy-act {
+    display: inline-block;
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--accent);
+  }
+  .rdy-act:hover {
+    text-decoration: underline;
+  }
   .rdy {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

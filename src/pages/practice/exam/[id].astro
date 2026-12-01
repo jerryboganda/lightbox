@@ -438,8 +438,8 @@ const filters = r
       }),
     );
     // j and k step through the questions on show.
-    if (!(window as any).lbResultKeys) {
-      (window as any).lbResultKeys = true;
+    if (!window.lbResultKeys) {
+      window.lbResultKeys = true;
       document.addEventListener('keydown', (ev) => {
         const t = ev.target as HTMLElement;
         if (/input|textarea|select/i.test(t.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey) return;

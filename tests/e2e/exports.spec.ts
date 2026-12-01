@@ -1,4 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+// Counts come from the content export, not the tests.
+const stats = JSON.parse(readFileSync('src/data/stats.json', 'utf8')) as {
+  facts: number;
+  unchecked: number;
+  anki: number;
+};
 import AxeBuilder from '@axe-core/playwright';
 import fs from 'node:fs';
 
@@ -31,7 +38,7 @@ test('export all verified cards, then one system as CSV, from the library', asyn
   await page.goto('/library');
   const dlg = await openExport(page, 'Export to Anki');
   await expect(dlg.getByRole('radio', { name: /All verified/ })).toBeChecked();
-  await expect(dlg.locator('.ex-n')).toContainText('420');
+  await expect(dlg.locator('.ex-n')).toContainText(String(stats.anki));
   await expect(dlg.getByText('Lightbox::All verified cards')).toBeVisible();
   await noHorizontalScroll(page);
   const apkg = await save(page, () => dlg.getByRole('button', { name: 'Download deck' }).click());

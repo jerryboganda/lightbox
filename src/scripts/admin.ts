@@ -16,8 +16,8 @@ async function send(url: string, method: string, body?: unknown) {
 const refresh = () => navigate(location.pathname + location.search, { history: 'replace' });
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That did not work. Try again.', 'bad');
 
-if (!(window as any).lbAdmin) {
-  (window as any).lbAdmin = true;
+if (!window.lbAdmin) {
+  window.lbAdmin = true;
   // Capture on window so this runs before the view-transition router turns the submit into a navigation.
   window.addEventListener(
     'submit',
@@ -39,6 +39,7 @@ if (!(window as any).lbAdmin) {
         await send('/api/admin/announcements', 'POST', {
           body: (f.elements.namedItem('body') as HTMLTextAreaElement).value,
           notify,
+          expiresDays: Number((f.elements.namedItem('expires') as HTMLSelectElement | null)?.value) || null,
         });
         toast(notify ? 'Posted. Everyone was notified.' : 'Posted to dashboards.', 'ok');
         await refresh();

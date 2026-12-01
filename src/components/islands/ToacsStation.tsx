@@ -94,7 +94,7 @@ function Coach({
       {s.phase === 'done' && !revealing && (
         <footer className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
           <CutOff cut={s.done?.cut} onAgain={ask} />
-          <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
+          <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} checks={s.done?.checks} />
           <p className="ai-note">{quotaText(s.done?.quota)}</p>
           <span className="ml-auto">
             <Thumbs kind="coach" refId={`${exam}:${file}`} />
@@ -478,7 +478,7 @@ function ToacsStation(p: Props) {
                   No model answer in the source; compare with the caption only.
                 </p>
               )}
-              {p.ai && s.facts.length > 0 && (
+              {p.ai && (s.facts.length > 0 || !!s.caption) && (
                 <Coach
                   key={s.file}
                   exam={p.id}

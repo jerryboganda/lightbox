@@ -212,6 +212,32 @@ function AdminUsers({ users: initial, meId, now, filter: f0, announced = 0 }: Ad
               <span className="num text-muted">{counts[k]}</span>
             </button>
           ))}
+          {filter === 'awaiting' && shown.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                if (
+                  !(await confirm({
+                    title: `Re-issue ${shown.length} password${shown.length === 1 ? '' : 's'}?`,
+                    body: 'Each gets a new temporary password, shown to you once, ready to print or send.',
+                    confirm: 'Re-issue passwords',
+                  }))
+                )
+                  return;
+                try {
+                  const r = await api<{ created: Cred[] }>('/api/admin/users/reset-many', 'POST', {
+                    ids: shown.map((u) => u.id),
+                  });
+                  setCreds(r.created);
+                } catch (e) {
+                  fail(e);
+                }
+              }}
+            >
+              Re-issue these passwords
+            </button>
+          )}
         </div>
         <div className="urow urow-head" aria-hidden="true">
           <span>Person</span>

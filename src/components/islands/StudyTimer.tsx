@@ -264,7 +264,7 @@ export default function StudyTimer() {
     };
     const onOnline = () => flush();
     const handle = (req: string) => {
-      (window as any).lbTimerWanted = null;
+      window.lbTimerWanted = null;
       const c = sRef.current!;
       if (c.dock === 'dot') commit({ ...c, dock: 'pill' });
       if (req === 'start' && !sRef.current!.endsAt) {
@@ -277,7 +277,7 @@ export default function StudyTimer() {
     addEventListener('storage', onStorage);
     addEventListener('online', onOnline);
     addEventListener('lb:timer', onReq);
-    const wanted = (window as any).lbTimerWanted;
+    const wanted = window.lbTimerWanted;
     if (wanted) setTimeout(() => handle(wanted));
     return () => {
       removeEventListener('storage', onStorage);

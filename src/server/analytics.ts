@@ -7,6 +7,7 @@ import { pageKey } from '../lib/page-key';
 import { plural } from '../lib/text';
 import { DAY, dayKey, dayStart, daysUntil, weekStart } from '../lib/time';
 import { studyMinutes } from './activity';
+import { weakFromModel } from './learner';
 
 const MAX_ANSWER_MS = 10 * 60_000; // one answer never counts for more than 10 minutes
 
@@ -118,6 +119,11 @@ export const mcqTopics = new Map(
   }),
 );
 export const factSystem = new Map(facts.map((f) => [f.id, f.system]));
+/** A question's system: its first linked topic's, else its page's. */
+const questionSystem = (qid: string) => {
+  const slug = mcqTopics.get(qid)?.[0];
+  return slug ? topicBySlug.get(slug)?.system : undefined;
+};
 /** The topics a question tests, as links (feedback after an answer). */
 export const questionTopics = (qid: string) =>
   (mcqTopics.get(qid) ?? [])
@@ -307,6 +313,9 @@ export function analytics(userId: number) {
   const retention =
     reviewed.length >= 10 ? reviewed.reduce((s, { c }) => s + recall(c, t)!, 0) / reviewed.length : null;
   const accuracy = recent.length >= 10 ? recent.filter((a) => a.correct).length / recent.length : null;
+  // Each part says what raises it and by about how much (readiness points, at this part's weight).
+  const gain = (weight: number, from: number | null, to: number) =>
+    Math.max(0, Math.round(100 * weight * (to - (from ?? 0))));
   const parts = [
     {
       key: 'coverage',
@@ -314,6 +323,11 @@ export function analytics(userId: number) {
       weight: 0.3,
       value: seenCorpus / cards.length,
       note: `${seenCorpus} of ${cards.length} flashcards started`,
+      action: {
+        label: 'Learn 20 new cards',
+        href: '/practice/cards?only=new&limit=20',
+        adds: gain(0.3, seenCorpus / cards.length, Math.min(1, (seenCorpus + 20) / cards.length)),
+      },
     },
     {
       key: 'retention',
@@ -324,6 +338,11 @@ export function analytics(userId: number) {
         retention === null
           ? `Counts once 10 cards are reviewed (${reviewed.length} so far)`
           : `Average predicted recall of ${plural(reviewed.length, 'reviewed card')} today`,
+      action: {
+        label: 'Review due cards',
+        href: '/practice/cards?only=due',
+        adds: gain(0.3, retention, Math.min(1, (retention ?? 0) + 0.05)),
+      },
     },
     {
       key: 'accuracy',
@@ -334,6 +353,11 @@ export function analytics(userId: number) {
         accuracy === null
           ? `Counts after 10 keyed answers (${recent.length} so far)`
           : `Your last ${recent.length} keyed answers`,
+      action: {
+        label: 'Retry your mistakes',
+        href: '/practice/mcq?set=mistakes',
+        adds: gain(0.25, accuracy, Math.min(1, (accuracy ?? 0) + 0.1)),
+      },
     },
     {
       key: 'consistency',
@@ -341,8 +365,48 @@ export function analytics(userId: number) {
       weight: 0.15,
       value: active14 / 14,
       note: `${active14} of the last 14 days active`,
+      action: { label: 'Study today', href: '/', adds: gain(0.15, active14 / 14, Math.min(1, (active14 + 1) / 14)) },
     },
   ];
+  // Accuracy per system (last 90 days, keyed answers), TOACS self-grades, and where marks were lost this week.
+  const bySys = new Map<string, { answered: number; right: number }>();
+  const lostWeek = new Map<string, number>();
+  for (const a of quiz) {
+    if (a.correct === null || a.t < t - 90 * DAY) continue;
+    const s = questionSystem(a.qid);
+    if (!s) continue;
+    const x = bySys.get(s) ?? bySys.set(s, { answered: 0, right: 0 }).get(s)!;
+    x.answered++;
+    x.right += a.correct ? 1 : 0;
+    if (!a.correct && a.t >= w0) lostWeek.set(s, (lostWeek.get(s) ?? 0) + 1);
+  }
+  const bySystem = systemOrder
+    .filter((s) => bySys.get(s))
+    .map((s) => {
+      const x = bySys.get(s)!;
+      return { key: s, label: SYSTEMS[s].label, ...x, acc: x.right / x.answered };
+    });
+  const toacsRows = db
+    .prepare(
+      `SELECT a.choice FROM exam_answers a JOIN exams e ON e.id = a.exam_id WHERE e.user_id = ? AND e.mode = 'toacs'
+       AND a.choice IN ('got', 'partial', 'missed') AND a.answered_at >= ?`,
+    )
+    .all(userId, t - 90 * DAY) as { choice: string }[];
+  const toacs = toacsRows.length
+    ? {
+        stations: toacsRows.length,
+        score:
+          toacsRows.reduce((n, r) => n + (r.choice === 'got' ? 1 : r.choice === 'partial' ? 0.5 : 0), 0) /
+          toacsRows.length,
+      }
+    : null;
+  const worst = [...lostWeek].sort((a, b) => b[1] - a[1])[0];
+  const weekAnswered = quiz.filter((a) => a.correct !== null && a.t >= w0).length;
+  const week = worst
+    ? `This week you lost most marks in ${SYSTEMS[worst[0]]?.label ?? worst[0]}: ${plural(worst[1], 'wrong answer')} of ${weekAnswered} keyed.`
+    : weekAnswered
+      ? `No marks lost this week in ${plural(weekAnswered, 'keyed answer')}.`
+      : 'No keyed answers yet this week.';
   const readiness = Math.round(100 * parts.reduce((s, p) => s + p.weight * (p.value ?? 0), 0));
 
   // projection: coverage on exam day if new cards keep coming at the last 14 days' rate; other parts held as today
@@ -392,8 +456,8 @@ export function analytics(userId: number) {
     time,
     weekSeconds: sum(time.slice(7)),
     prevWeekSeconds: sum(time.slice(0, 7)),
-    readiness: { score: readiness, parts, projection },
-    weak: weakTopics(userId, srs, quiz),
+    readiness: { score: readiness, parts, projection, bySystem, toacs, week },
+    weak: weakFromModel(userId),
     calibration: calibration(userId),
   };
 }
@@ -429,21 +493,8 @@ export function calibration(userId: number) {
   return { levels, total, note };
 }
 
-/** Just the weak-topic list (last 90 days of answers), for the planner and Home without the full analytics pass. */
-export function weakOnly(userId: number, limit = 8) {
-  const srs = (
-    db.prepare('SELECT fact_id, card FROM srs_cards WHERE user_id = ?').all(userId) as {
-      fact_id: string;
-      card: string;
-    }[]
-  ).map((r) => ({ id: r.fact_id, c: JSON.parse(r.card) as FsrsJson }));
-  return weakTopics(
-    userId,
-    srs,
-    answers(userId, now() - 90 * DAY).filter((a) => a.mode !== 'toacs'),
-    limit,
-  );
-}
+/** The weak-topic list from the learner model (src/server/learner.ts), for the planner, Home, Fix-it and the sheet. */
+export const weakOnly = (userId: number, limit = 8) => weakFromModel(userId, limit);
 
 /** The weakness evidence for one topic (null when there is none). */
 export const weakFor = (userId: number, slug: string) =>
@@ -453,18 +504,6 @@ export const weakFor = (userId: number, slug: string) =>
 // that rule have no count and still count).
 const PASSED = `mode = 'quiz' AND finished_at IS NOT NULL AND total > 0 AND score * 3 >= total * 2
   AND json_extract(config, '$.fix') IS NOT NULL AND COALESCE(json_extract(config, '$.own'), 1) > 0`;
-/** Topics whose latest passed Fix-it check clears the evidence that came before it. */
-const fixedAt = (userId: number) =>
-  new Map(
-    (
-      db
-        .prepare(
-          `SELECT json_extract(config, '$.fix') slug, MAX(finished_at) at FROM exams WHERE user_id = ? AND ${PASSED} GROUP BY slug`,
-        )
-        .all(userId) as { slug: string; at: number }[]
-    ).map((r) => [r.slug, r.at]),
-  );
-
 /** Days after a pass until the topic is checked again: after the first pass, then after the second. */
 export const RECHECK_DAYS = [3, 7];
 /** Fixed topics due a re-check, so a fix is confirmed before it is trusted. */
@@ -485,83 +524,4 @@ export function fixRechecks(userId: number, t = now()) {
     if (due <= t) out.push({ slug, title: topic.title, due });
   }
   return out.sort((a, b) => a.due - b.due);
-}
-
-function weakTopics(userId: number, srs: { id: string; c: FsrsJson }[], quiz: Answer[], limit = 8) {
-  const ev = new Map<string, { lapses: number; again: number; wrong: number; marked: number }>();
-  const factScore = new Map<string, number>();
-  const fixed = fixedAt(userId);
-  const since = (slugs: Iterable<string> | undefined, t: number) =>
-    [...(slugs ?? [])].filter((s) => (fixed.get(s) ?? -1) < t);
-  const bump = (slugs: Iterable<string> | undefined, k: 'lapses' | 'again' | 'wrong' | 'marked', n = 1) => {
-    for (const s of slugs ?? []) {
-      let e = ev.get(s);
-      if (!e) ev.set(s, (e = { lapses: 0, again: 0, wrong: 0, marked: 0 }));
-      e[k] += n;
-    }
-  };
-  for (const { id, c } of srs)
-    if (c.lapses > 0) {
-      // After a fix, only a card that is lapsed right now counts again.
-      const t = c.state === State.Relearning && c.last_review ? Date.parse(c.last_review) : -Infinity;
-      bump(
-        [...(factTopics.get(id) ?? [])].filter((s) => !fixed.has(s) || fixed.get(s)! < t),
-        'lapses',
-        c.lapses,
-      );
-      factScore.set(id, (factScore.get(id) ?? 0) + 2 * c.lapses);
-    }
-  for (const r of db
-    .prepare('SELECT fact_id, reviewed_at t FROM srs_log WHERE user_id = ? AND rating = 1')
-    .all(userId) as { fact_id: string; t: number }[]) {
-    bump(since(factTopics.get(r.fact_id), r.t), 'again');
-    factScore.set(r.fact_id, (factScore.get(r.fact_id) ?? 0) + 1);
-  }
-  for (const a of quiz) if (a.correct === 0) bump(since(mcqTopics.get(a.qid), a.t), 'wrong');
-  for (const m of db
-    .prepare("SELECT item_type, item_id, created_at t FROM marks WHERE user_id = ? AND kind = 'weak'")
-    .all(userId) as { item_type: string; item_id: string; t: number }[]) {
-    bump(
-      since(
-        m.item_type === 'topic'
-          ? topicFacts.has(m.item_id)
-            ? [m.item_id]
-            : []
-          : m.item_type === 'mcq'
-            ? mcqTopics.get(m.item_id)
-            : factTopics.get(m.item_id),
-        m.t,
-      ),
-      'marked',
-    );
-  }
-  return [...ev]
-    .filter(([, e]) => e.lapses + e.again + e.wrong + e.marked > 0)
-    .map(([slug, e]) => {
-      const t = topicBySlug.get(slug)!;
-      const reason = [
-        e.lapses && plural(e.lapses, 'lapse'),
-        e.again && plural(e.again, 'Again rating'),
-        e.wrong && plural(e.wrong, 'wrong MCQ'),
-        e.marked && (e.marked === 1 ? 'marked weak' : `${e.marked} weak marks`),
-      ]
-        .filter(Boolean)
-        .join(', ');
-      const drill =
-        (topicFacts.get(slug) ?? [])
-          .filter((id) => cardByFact.has(id))
-          .sort((a, b) => (factScore.get(b) ?? 0) - (factScore.get(a) ?? 0))[0] ?? null;
-      return {
-        slug,
-        title: t.title,
-        system: t.system,
-        systemLabel: SYSTEMS[t.system]?.label ?? t.system,
-        href: `/study/${t.system}/${slug}`,
-        score: 2 * e.lapses + e.again + 2 * e.wrong + 3 * e.marked,
-        reason,
-        drill,
-      };
-    })
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
-    .slice(0, limit);
 }

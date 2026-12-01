@@ -1,0 +1,40 @@
+---
+// A note's line with known abbreviations explained on hover, focus or tap.
+import { abbrParts } from '../lib/abbr';
+const { text } = Astro.props as { text: string };
+---
+
+{abbrParts(text).map((p) =>
+  typeof p === 'string' ? (
+    p
+  ) : (
+    <abbr title={p.full} tabindex="0" class="ab" data-full={p.full}>
+      {p.abbr}
+    </abbr>
+  ),
+)}
+
+<style>
+  .ab {
+    position: relative;
+    text-decoration: underline dotted color-mix(in oklab, var(--muted) 60%, transparent);
+    text-underline-offset: 3px;
+    cursor: help;
+  }
+  .ab:focus-visible::after,
+  .ab:focus::after {
+    content: attr(data-full);
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 20;
+    margin-top: 4px;
+    white-space: nowrap;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+</style>

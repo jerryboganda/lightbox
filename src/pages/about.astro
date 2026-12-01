@@ -1,7 +1,9 @@
 ---
 import App from '../layouts/App.astro';
 import Icon from '../components/Icon.astro';
-import { facts, stats, isEditionClash } from '../lib/data';
+import { facts, mcqs, stats, unreadable, isEditionClash } from '../lib/data';
+import { mcqHref } from '../lib/sources';
+import { isPlayable } from '../lib/quiz';
 
 // About the data: how much of the corpus is verified and what still needs a reader's judgement. Moved off Home so
 // Home is about today's study.
@@ -15,9 +17,15 @@ const review = [
   { label: 'Disputed MCQs', n: stats.mcqVerdicts.DISPUTED, href: '/review#mcqs', c: 's-disputed' },
   { label: 'Paper vs source', n: facts.filter((f) => f.paperDiffers).length, href: '/review#paper', c: 's-agreed' },
   { label: 'Edition clashes', n: facts.filter(isEditionClash).length, href: '/review#editions', c: 's-edition' },
-  { label: 'Unchecked facts', n: stats.unchecked, href: '/review#unchecked', c: 's-unchecked' },
+  { label: 'Unchecked facts', n: stats.unchecked, href: '/about#unchecked', c: 's-unchecked' },
+  { label: 'Not answered blind', n: mcqs.filter((m) => m.notBlind).length, href: '/about#notblind', c: 's-neutral' },
 ];
 const corpusPct = stats.pilotFiles / stats.files;
+const unchecked = facts.filter((f) => f.status === 'unchecked');
+const notBlind = mcqs.filter((m) => m.notBlind);
+const nbByPaper = Object.entries(
+  notBlind.reduce((a, m) => ((a[m.paper] ??= []).push(m), a), {} as Record<string, typeof notBlind>),
+);
 const R = 30,
   C = 2 * Math.PI * R;
 ---
@@ -101,7 +109,7 @@ const R = 30,
       <header class="flex items-center justify-between gap-4">
         <h2 class="font-medium">Needs your judgement</h2>
         <a href="/review" class="inline-flex items-center gap-1 text-sm text-muted hover:text-accent">
-          Review centre
+          Exam traps
           <Icon name="ArrowUpRight" size={15} />
         </a>
       </header>
@@ -123,9 +131,103 @@ const R = 30,
       </ul>
     </section>
   </div>
+  <section id="unchecked" class="sec">
+    <h2>Unchecked facts</h2>
+    <p class="lede">
+      No acceptable source was found. They stay visible but are never shown as verified or turned into flashcards.
+    </p>
+    <ul class="mt-4 divide-y divide-line panel">
+      {unchecked.map((f) => (
+        <li class="px-5 py-3.5">
+          <details class="group">
+            <summary class="flex cursor-pointer list-none items-start gap-3">
+              <span class="mt-[0.55rem] h-1.5 w-1.5 shrink-0 rounded-full bg-signal"></span>
+              <span class="min-w-0 flex-1">
+                <span class="longform block">{f.fact}</span>
+                <span class="mt-0.5 block text-xs text-faint">
+                  <span class="num">{f.id}</span> · {f.file} p{f.unit}
+                </span>
+              </span>
+              <Icon
+                name="ChevronDown"
+                size={16}
+                class="mt-1 shrink-0 text-faint transition-transform group-open:rotate-180"
+              />
+            </summary>
+            <p class="mt-2 pl-5 text-sm text-muted">{f.note || 'No note recorded.'}</p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section id="notblind" class="sec">
+    <h2>Not answered blind</h2>
+    <p class="lede">
+      The source printed the answer next to these questions, or gave no key, so Lightbox could not answer them before
+      seeing the key. Treat them as recall practice.
+    </p>
+    <div class="mt-4 grid gap-3 md:grid-cols-2">
+      {nbByPaper.map(([p, list]) => (
+        <details class="panel p-5">
+          <summary class="flex cursor-pointer list-none items-center justify-between">
+            <span class="font-medium">{p === 'FEB2025' ? 'IMM Feb 2025' : 'IMM Aug 2025'}</span>
+            <span class="badge s-neutral">{list.length}</span>
+          </summary>
+          <ul class="mt-3 max-h-80 space-y-2 overflow-y-auto pr-2 text-sm">
+            {list.map((m) => (
+              <li class="flex gap-2">
+                <a
+                  href={mcqHref(m)}
+                  class="num shrink-0 text-faint hover:text-accent"
+                  title={isPlayable(m) ? 'Open this question' : 'No options in the paper: opens its page'}
+                >
+                  {m.qid.split('-')[1]}
+                </a>
+                <span class="text-muted">
+                  {m.stem.slice(0, 120)}
+                  {m.stem.length > 120 ? '…' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </div>
+  </section>
+
+  <section id="unreadable" class="sec">
+    <h2>Partly unreadable source text</h2>
+    <p class="lede">Where the page pixels don't carry the text, the best-effort reading is kept and flagged here.</p>
+    <ul class="mt-4 space-y-2 text-sm text-muted">
+      {unreadable.map((u) => (
+        <li class="flex gap-2">
+          <Icon name="ScanEye" size={16} class="mt-0.5 shrink-0 text-faint" />
+          {u}
+        </li>
+      ))}
+    </ul>
+  </section>
 </App>
 
 <style>
+  .sec {
+    scroll-margin-top: 6rem;
+    margin-top: 2.75rem;
+  }
+  .sec h2 {
+    font-size: 1.15rem;
+    font-weight: 500;
+  }
+  .lede {
+    margin-top: 0.25rem;
+    max-width: 70ch;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
   .stack {
     display: flex;
     gap: 3px;

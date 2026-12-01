@@ -36,8 +36,8 @@ function hide() {
 
 const mark = (e: Event) => (e.target as Element).closest?.<HTMLElement>('[data-tip]') ?? null;
 
-if (!(window as any).lbCharts) {
-  (window as any).lbCharts = true;
+if (!window.lbCharts) {
+  window.lbCharts = true;
   document.addEventListener('pointerover', (e) => {
     const el = mark(e);
     if (el) show(el);

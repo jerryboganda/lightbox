@@ -16,7 +16,7 @@ import {
   type CiteInfo,
   type Quota,
 } from './AiText';
-import type { Grounded } from '../../lib/grounding';
+import type { Checks, Grounded } from '../../lib/grounding';
 import { calm } from './calm';
 
 export type AidKind = 'recap' | 'mnemonic' | 'examined';
@@ -24,6 +24,7 @@ export interface Aid {
   text: string;
   cites: CiteInfo[];
   grounded?: Grounded;
+  checks?: Checks;
   cached?: boolean;
   quota?: Quota;
   cut?: boolean;
@@ -61,6 +62,7 @@ function TopicAids({ slug, enabled, admin = false, cached, votes = {} }: TopicAi
           text: s.text,
           cites: s.done?.cites ?? [],
           grounded: s.done?.grounded,
+          checks: s.done?.checks,
           cached: s.done?.cached,
           quota: s.done?.quota,
           cut: s.done?.cut,
@@ -186,7 +188,7 @@ function TopicAids({ slug, enabled, admin = false, cached, votes = {} }: TopicAi
             {aid && !streaming && !revealing && (
               <footer className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                 <CutOff cut={aid.cut} onAgain={enabled ? () => ask(kind) : undefined} />
-                <Grounding grounded={aid.grounded} cites={aid.cites.length} />
+                <Grounding grounded={aid.grounded} cites={aid.cites.length} checks={aid.checks} />
                 <p className="ai-note">
                   {aid.cached ? 'Shared with the class · no AI request used' : quotaText(aid.quota)}
                 </p>

@@ -3,9 +3,10 @@ import App from '../layouts/App.astro';
 import Icon from '../components/Icon.astro';
 import { facts, mcqs, SYSTEMS, systemOrder, stats } from '../lib/data';
 import { dashboard } from '../server/progress';
-import { db } from '../server/db';
+import { activeAnnouncements } from '../server/admin';
 import { analytics } from '../server/analytics';
 import { todayStats } from '../server/daily';
+import { roadmap } from '../server/learner';
 import GoalRings from '../components/charts/GoalRings.astro';
 import Readiness from '../components/charts/Readiness.astro';
 import SmartToday from '../components/islands/SmartToday';
@@ -25,9 +26,7 @@ const hour = hourOfDay();
 const greet =
   hour < 5 ? 'Late night study' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 const first = user.displayName.split(/\s+/)[0];
-const announcements = db
-  .prepare('SELECT body, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC LIMIT 2')
-  .all() as { body: string; created_at: number }[];
+const announcements = activeAnnouncements();
 
 const maxWeek = Math.max(1, ...d.week.map((w) => w.n));
 const quiet = d.week.every((w) => w.n === 0);
@@ -49,6 +48,7 @@ const exam =
           ? 'Exam today'
           : null;
 const profile = getProfile(user.id);
+const road = roadmap(user.id);
 const setup = !profile.onboarded || Astro.url.searchParams.has('setup');
 // The day's plan is kept on the server, so Home, the end screens and the goals all see the same one.
 const todayPlan = planFor(user.id);
@@ -294,6 +294,15 @@ const nudges = [
         <p class="mt-3 text-xs text-muted">
           <Icon name="TrendingUp" size={13} class="mr-1 inline-block align-[-2px] text-accent" />
           At your current pace: about <span class="num text-ink">{ready.projection.score}</span>/100 by exam day.
+        </p>
+      )}
+      {road && (
+        <p class="mt-1 text-xs text-muted">
+          {road.phase === 'build'
+            ? `Build phase: ${road.newThisWeek} new cards this week`
+            : road.phase === 'consolidate'
+              ? 'Consolidate phase: reviews, mistakes and questions'
+              : 'Taper phase: light review only'}
         </p>
       )}
       {pace.status !== 'done' && (

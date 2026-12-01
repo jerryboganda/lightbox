@@ -134,7 +134,7 @@ function AiExplain({ factId }: AiExplainProps) {
                 )}
                 <CutOff cut={s.done?.cut} onAgain={() => start()} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} />
+                  <Grounding grounded={s.done?.grounded} cites={s.done?.cites?.length} checks={s.done?.checks} />
                   <p className="ai-note">
                     {s.done?.cached ? 'Shared with the class · no AI request used' : quotaText(s.done?.quota)}
                   </p>

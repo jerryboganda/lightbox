@@ -293,7 +293,7 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
         return d;
       }
     };
-    const set = (k: string, v: string) => (window as any).lbSetPref?.(k, v);
+    const set = (k: string, v: string) => window.lbSetPref?.(k, v);
     const defaults: Record<string, string> = {
       'lb-theme': 'system',
       'lb-motion': 'system',

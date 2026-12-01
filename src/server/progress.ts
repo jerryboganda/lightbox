@@ -6,7 +6,9 @@ import { factTopics, getGoals, questionTopics, topicFacts } from './analytics';
 import { trackMistake } from './mistakes';
 import { isContested } from '../lib/quiz';
 import { DEFAULT_NEW, pacing } from './pacing';
-import { retentionFor } from './profile';
+import { getProfile, retentionFor } from './profile';
+import { askedFacts, questionFacts } from './qlinks';
+import { recallOf } from './learner';
 import { activeDays, liveStreak, STUDY_WINDOW } from './streaks';
 
 export const NEW_PER_DAY = DEFAULT_NEW; // without an exam date; pacing.ts sets it from the exam date otherwise
@@ -65,10 +67,24 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
     inTopic ? inTopic.has(id) : focus.system ? factSystem.get(id) === focus.system : false;
   const sib = (id: string) => factPage.get(own.get(id)?.factId ?? id) ?? id;
   const dueRows = (
-    db
-      .prepare('SELECT fact_id, card FROM srs_cards WHERE user_id = ? AND due <= ? ORDER BY due LIMIT 300')
-      .all(userId, now()) as { fact_id: string; card: string }[]
-  ).filter((r) => !r.fact_id.startsWith('U') || own.has(r.fact_id));
+    db.prepare('SELECT fact_id, card FROM srs_cards WHERE user_id = ? AND due <= ?').all(userId, now()) as {
+      fact_id: string;
+      card: string;
+    }[]
+  )
+    .filter((r) => !r.fact_id.startsWith('U') || own.has(r.fact_id))
+    // Most at risk first: lowest predicted recall, with facts asked in past papers counting half as much again.
+    .map((r) => {
+      const c = JSON.parse(r.card);
+      const recall = recallOf(c, now()) ?? 0;
+      return {
+        ...r,
+        recall,
+        risk: (1 - recall) * (askedFacts().has(own.get(r.fact_id)?.factId ?? r.fact_id) ? 1.5 : 1),
+      };
+    })
+    .sort((a, b) => b.risk - a.risk)
+    .slice(0, 300);
   const due = [
     ...spread(
       dueRows.filter((r) => wanted(r.fact_id)),
@@ -91,12 +107,16 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
   }[])
     seen.add(r.fact_id);
   const ownNew = [...own.keys()].filter((id) => !seen.has(id));
+  // New deck cards: facts asked in past papers first, then the systems the student feels least sure of.
+  const conf = getProfile(userId).confidence;
+  const yieldFirst = (ids: string[]) =>
+    ids
+      .map((id, i) => ({ id, i, asked: askedFacts().has(id) ? 0 : 1, c: conf[factSystem.get(id) ?? ''] ?? 3 }))
+      .sort((a, b) => a.asked - b.asked || a.c - b.c || a.i - b.i)
+      .map((x) => x.id);
   const unseen = [
     ...ownNew,
-    ...lead(
-      cards.filter((c) => !seen.has(c.factId)).map((c) => c.factId),
-      wanted,
-    ),
+    ...lead(yieldFirst(cards.filter((c) => !seen.has(c.factId)).map((c) => c.factId)), wanted),
   ];
   const examDays = daysUntil(getGoals(userId).examDate);
   const pace = pacing(userId, examDays);
@@ -124,7 +144,8 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
     due: due.map((r) => {
       const card = JSON.parse(r.card);
       const topic = card.lapses >= LEECH ? factTopics.get(own.get(r.fact_id)?.factId ?? r.fact_id)?.[0] : undefined;
-      return topic ? { factId: r.fact_id, card, topic } : { factId: r.fact_id, card };
+      const recall = Math.round(r.recall * 1000) / 1000;
+      return topic ? { factId: r.fact_id, card, topic, recall } : { factId: r.fact_id, card, recall };
     }),
     fresh,
     remainingNew: unseen.length,
@@ -261,7 +282,25 @@ export function recordAttempt(
     'INSERT INTO mcq_attempts (user_id, qid, choice, correct, created_at, ms, source, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(userId, qid, choice, correct, now(), t, source, conf);
   if (correct !== null) trackMistake(userId, qid, choice, correct as 0 | 1, conf === 'guess');
+  if (correct === 0 || (correct === 1 && conf === 'guess')) cardFromMiss(userId, qid);
   return { correct, key: m.key, topics: questionTopics(qid) };
+}
+
+/** After a wrong or guessed answer, the question's best-matching flashcard is due today (added if new). */
+function cardFromMiss(userId: number, qid: string) {
+  const f = questionFacts(qid).find((x) => cardByFact.has(x.id));
+  if (!f) return;
+  const t = now();
+  if (
+    !db.prepare('UPDATE srs_cards SET due = MIN(due, ?) WHERE user_id = ? AND fact_id = ?').run(t, userId, f.id).changes
+  )
+    db.prepare('INSERT INTO srs_cards (user_id, fact_id, card, due, introduced) VALUES (?, ?, ?, ?, ?)').run(
+      userId,
+      f.id,
+      JSON.stringify(createEmptyCard(new Date(t))),
+      t,
+      t,
+    );
 }
 
 export type FactState = 'unseen' | 'learning' | 'strong' | 'lapsed';

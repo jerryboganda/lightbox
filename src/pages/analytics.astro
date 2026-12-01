@@ -11,12 +11,14 @@ import ForgettingCurve from '../components/charts/ForgettingCurve.astro';
 import Readiness from '../components/charts/Readiness.astro';
 import { analytics, hm } from '../server/analytics';
 import { todayStats } from '../server/daily';
+import { roadmap } from '../server/learner';
 import { pacing } from '../server/pacing';
 
 const uid = Astro.locals.user!.id;
 const a = analytics(uid),
   t = todayStats(uid);
 const pace = pacing(uid, t.examDays);
+const road = roadmap(uid);
 const proj = a.readiness.projection;
 const behindSys = proj ? [...proj.systems].sort((x, y) => x.projected - y.projected).slice(0, 3) : [];
 const cal = a.calibration;
@@ -156,6 +158,27 @@ const exam =
         )}
       </Fragment>
       <Readiness score={a.readiness.score} parts={a.readiness.parts} />
+      <div class="mt-4 space-y-2 text-sm">
+        <p class="text-ink">{a.readiness.week}</p>
+        {a.readiness.bySystem.length > 0 && (
+          <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Accuracy by system, last 90 days">
+            {a.readiness.bySystem.map((s) => (
+              <li>
+                {s.label} <span class="num text-ink">{pct(s.acc)}</span> <span class="num">({s.answered})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {a.readiness.toacs && (
+          <p class="text-xs text-muted">
+            TOACS: <span class="num text-ink">{pct(a.readiness.toacs.score)}</span> over{' '}
+            <span class="num">{a.readiness.toacs.stations}</span> stations graded in the last 90 days.{' '}
+            <a href="/practice/toacs" class="text-accent hover:underline">
+              Practise stations
+            </a>
+          </p>
+        )}
+      </div>
       {proj && (
         <div class="an-proj">
           <p>
@@ -217,6 +240,50 @@ const exam =
         </div>
       </details>
     </ChartCard>
+
+    {road && (
+      <ChartCard
+        id="roadmap"
+        title="Your run-up to the exam"
+        takeaway={
+          road.phase === 'build'
+            ? `Build: learn ${road.newThisWeek} new cards this week so the deck is done before the last fortnight.`
+            : road.phase === 'consolidate'
+              ? 'Consolidate: reviews, mistakes and questions. Today’s plan learns little new.'
+              : 'Taper: light review only. Rest matters now.'
+        }
+        class="c-weak"
+        i={1}
+      >
+        <ol class="flex flex-wrap gap-2 text-sm" aria-label="Phases">
+          {road.phases.map((p) => (
+            <li
+              class:list={['rounded-lg border px-3 py-1.5', p.on ? 'border-accent text-ink' : 'border-line text-muted']}
+            >
+              <span class="font-medium">{p.label}</span>{' '}
+              <span class="num text-xs">
+                {p.from} to {p.to}
+              </span>
+              {p.on && <span class="sr-only"> (now)</span>}
+            </li>
+          ))}
+        </ol>
+        {road.weekly.length > 0 && (
+          <ul class="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-3" aria-label="New cards this week by system">
+            {road.weekly.map((w) => (
+              <li class="flex justify-between gap-2">
+                <a href={`/practice/cards?only=new&sys=${w.key}`} class="hover:text-accent">
+                  {w.label}
+                </a>
+                <span class="num text-muted">
+                  {w.target} of {w.left} left
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ChartCard>
+    )}
 
     <ChartCard
       id="activity"

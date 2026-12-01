@@ -1,6 +1,7 @@
 import { db, now } from './db';
 import { cards, SYSTEMS, systemOrder, topics } from '../lib/data';
 import { matcher } from '../lib/quiz';
+import { plural } from '../lib/text';
 import { dayKey, daysUntil } from '../lib/time';
 import { factSystem, fixRechecks, getGoals, SHORT, weakOnly } from './analytics';
 import { mine, pool } from './exams';
@@ -9,6 +10,8 @@ import { recallDue } from './recall';
 import { aiDue } from './ai-practice';
 import { byConfidence, getProfile } from './profile';
 import { srsQueue } from './progress';
+import { backlog } from './learner';
+import { classTraps } from './class';
 
 // "What should I do today?": turns a time budget into an ordered list of steps that each open a ready session.
 // The day's plan is kept (table plans) and each step ticks itself off from real work; sessions (quiz, TOACS) are
@@ -165,8 +168,8 @@ export function plan(uid: number, minutes: number): Plan {
         href: `/practice/cards?only=due&limit=${n}`,
         detail:
           q.due.length > n
-            ? `${q.due.length - n} more stay due for later; most overdue first.`
-            : 'Clears every card due now.',
+            ? `${q.due.length - n} more stay due; at your pace the backlog clears in about ${plural(backlog(uid, m * 0.45, RATE.review).days, 'day')}. Most at risk first.`
+            : 'Clears every card due now, most at risk first.',
       });
   }
   // 2. mistakes coming back on schedule
@@ -222,6 +225,7 @@ export function plan(uid: number, minutes: number): Plan {
   }
   // 3. new cards, from the focus system first
   const close = examDays !== null && examDays >= 0 && examDays <= 14; // last fortnight: consolidate, learn little new
+  const taper = examDays !== null && examDays >= 0 && examDays <= 3; // last three days: light review only
   if (q.fresh.length && left > 0 && !close) {
     const t = take(Math.ceil(Math.min(q.fresh.length, (m >= 60 ? 0.25 : 0.3) * m * RATE.fresh) / RATE.fresh));
     const n = Math.min(q.fresh.length, Math.round(t * RATE.fresh));
@@ -245,7 +249,7 @@ export function plan(uid: number, minutes: number): Plan {
       { systems: [], history: 'unanswered' as const, label: 'questions you have not tried' },
       { systems: [], history: 'any' as const, label: 'mixed questions' },
     ];
-    const want = Math.max(5, Math.min(40, Math.round((close ? 0.6 : 0.4) * m * RATE.mcq)));
+    const want = Math.max(5, Math.min(taper ? 10 : 40, Math.round((close ? 0.6 : 0.4) * m * RATE.mcq)));
     for (const tr of tries) {
       const filters = { papers: [], systems: tr.systems, status: ['keyed' as const], history: tr.history };
       const n = Math.min(want, pool.filter(matcher(filters, my)).length);
@@ -272,6 +276,32 @@ export function plan(uid: number, minutes: number): Plan {
       });
       break;
     }
+  }
+  // 4b. class traps: questions the class misses most that this student has not answered or last got wrong
+  const traps = left >= 4 && !taper ? classTraps(uid) : [];
+  if (traps.length) {
+    const n = traps.length,
+      t = take(Math.ceil(n / RATE.mcq));
+    steps.push({
+      id: 'traps',
+      kind: 'quiz',
+      minutes: t,
+      n,
+      ids: traps.map((x) => x.qid),
+      title: `Class traps: ${n} questions the class misses most`,
+      detail: `Missed by ${traps[0].pct}% of the class at worst. Know them before the exam does.`,
+      start: {
+        type: 'exam',
+        body: {
+          mode: 'quiz',
+          filters: { papers: [], systems: [], status: [], history: 'any', qids: traps.map((x) => x.qid) },
+          count: n,
+          shuffle: true,
+          shuffleOptions: false,
+          title: `Class traps · ${n} questions`,
+        },
+      },
+    });
   }
   // 5. one topic: Fix-it on the weakest, else a run of short notes not opened yet in the focus system
   if (left >= 4) {
@@ -326,7 +356,7 @@ export function plan(uid: number, minutes: number): Plan {
     }
   }
   // 6. image stations for longer sessions or when the exam is near
-  if (left >= 8 && (m >= 60 || (examDays !== null && examDays >= 0 && examDays <= 30))) {
+  if (!taper && left >= 8 && (m >= 60 || (examDays !== null && examDays >= 0 && examDays <= 30))) {
     const n = Math.max(5, Math.min(20, Math.round(left * 0.8)));
     const t = take(Math.ceil(n * 1.2));
     steps.push({
@@ -380,6 +410,13 @@ function progressOf(uid: number, s: Step, since: number): number {
         since,
         ...ids,
       );
+    case 'traps':
+      return count(
+        `SELECT COUNT(*) n FROM exam_answers a JOIN exams e ON e.id = a.exam_id
+         WHERE e.user_id = ? AND e.started_at >= ? AND a.answered_at IS NOT NULL AND e.mode = 'quiz' AND e.title LIKE 'Class traps%'`,
+        uid,
+        since,
+      );
     case 'quiz':
     case 'toacs':
       return count(
@@ -423,6 +460,7 @@ const WHY: Record<string, string> = {
   ai: 'the AI questions you missed, due again today',
   new: 'new cards',
   quiz: 'a short quiz with the reason behind each key',
+  traps: 'the questions the class misses most',
   read: 'one topic',
   toacs: 'image stations, 60 seconds each',
 };

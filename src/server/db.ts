@@ -408,6 +408,26 @@ const MIGRATIONS = [
    UPDATE goals SET auto = 1
      WHERE cards = MAX(10, MIN(300, CAST(ROUND(minutes * 0.75) AS INTEGER)))
        AND mcqs = MAX(5, MIN(120, CAST(ROUND(minutes / 3.0) AS INTEGER)));`,
+  // v10: why an AI answer was marked down, and which version of a shared answer a vote was about (a short hash of
+  // its text), so a regenerated answer starts with a clean slate.
+  `ALTER TABLE ai_feedback ADD COLUMN reason TEXT;
+   ALTER TABLE ai_feedback ADD COLUMN answer TEXT;`,
+  // v11: "Knew it" or "Didn't" on a revealed point or Quick check card, evidence for the learner model.
+  `CREATE TABLE self_tests (
+     id INTEGER PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     fact_id TEXT NOT NULL,
+     knew INTEGER NOT NULL,
+     at INTEGER NOT NULL
+   );
+   CREATE INDEX self_tests_user ON self_tests(user_id, at);`,
+  // v12: announcements can expire, and the indexes the hot paths were missing (mistakes due, notes, highlights,
+  // exam answers by time).
+  `ALTER TABLE announcements ADD COLUMN expires_at INTEGER;
+   CREATE INDEX IF NOT EXISTS mistakes_user_due ON mistakes(user_id, cleared_at, due);
+   CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
+   CREATE INDEX IF NOT EXISTS highlights_user ON highlights(user_id, path);
+   CREATE INDEX IF NOT EXISTS exam_answers_time ON exam_answers(answered_at);`,
 ];
 
 function open() {

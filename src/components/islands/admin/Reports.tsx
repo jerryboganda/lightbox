@@ -88,13 +88,16 @@ function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) 
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
 
-  async function resolve(r: ReportRow, next: ReportRow['status'], undo = false): Promise<void> {
+  // Open reports about the same item, so one fix can answer them all.
+  const sameItem = (r: ReportRow) =>
+    list.filter((x) => x.status === 'open' && x.type === r.type && x.itemId === r.itemId);
+  async function resolve(r: ReportRow, next: ReportRow['status'], undo = false, note?: string): Promise<void> {
     setBusy(r.id);
     try {
       const res = await api<{ status: string; resolution: string; resolvedAt: number }>(
         `/api/admin/reports/${r.id}`,
         'POST',
-        { status: next, resolution: undo ? '' : (notes[r.id] ?? '') },
+        { status: next, resolution: undo ? '' : (note ?? notes[r.id] ?? '') },
       );
       if (r.status === 'open' && next !== 'open') bump('moderation', -1);
       if (r.status !== 'open' && next === 'open') bump('moderation', 1);
@@ -254,6 +257,20 @@ function AdminReports({ reports: initial, status, now, me }: AdminReportsProps) 
                     <CircleCheckBig size={15} aria-hidden="true" />
                     Mark fixed
                   </button>
+                  {r.status === 'open' && sameItem(r).length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy !== null}
+                      onClick={async () => {
+                        // One fix answers every open report on the same item; each reporter is told.
+                        const note = notes[r.id] ?? '';
+                        for (const x of sameItem(r)) await resolve({ ...x }, 'fixed', false, note);
+                      }}
+                    >
+                      Mark all {sameItem(r).length} on this item fixed
+                    </button>
+                  )}
                   {r.status !== 'rejected' ? (
                     <button
                       type="button"

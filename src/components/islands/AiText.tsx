@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { createPortal } from 'react-dom';
 import { CircleAlert, CircleCheck, PlugZap, ThumbsDown, ThumbsUp, TriangleAlert, BookX } from 'lucide-react';
 import { reduced } from '../../scripts/motion';
-import type { Grounded } from '../../lib/grounding';
+import type { Checks, Grounded } from '../../lib/grounding';
+import { toBlocks } from '../../lib/ai-blocks';
 import type { AiCode, Status } from '../../server/ai';
 import '../../styles/ai.css';
 
@@ -24,6 +25,8 @@ export interface Done {
   id?: number;
   admin?: boolean;
   grounded?: Grounded;
+  /** Sentences that cite no fact and numbers found in none of the facts, for the reader to double-check. */
+  checks?: Checks;
   grade?: 'got' | 'partial' | 'missed' | null;
   /** The model stopped early; the answer was not shared with the class. */
   cut?: boolean;
@@ -163,39 +166,6 @@ const ID = /F-[A-Z]+-\d{3}[a-z]?/g;
 // Bold runs, bracketed id lists like [F-M-001, F-M-002], and bare ids.
 const INLINE =
   /(\*\*[^*\n]+?\*\*|\[\s*F-[A-Z]+-\d{3}[a-z]?(?:\s*[,;]\s*F-[A-Z]+-\d{3}[a-z]?)*\s*\]|\bF-[A-Z]+-\d{3}[a-z]?\b)/g;
-type Block = { kind: 'p'; lines: string[] } | { kind: 'ul' | 'ol'; items: string[] };
-
-function toBlocks(text: string) {
-  const out: Block[] = [];
-  let open = false;
-  for (const raw of text.replace(/\r/g, '').split('\n')) {
-    const line = raw.trim();
-    if (!line) {
-      open = false;
-      continue;
-    }
-    const h = line.match(/^#{1,6}\s+(.*)$/);
-    if (h) {
-      out.push({ kind: 'p', lines: [`**${h[1].replace(/\*\*/g, '')}**`] });
-      open = false;
-      continue;
-    }
-    const m = line.match(/^(?:([-*•])|(\d{1,2})[.)])\s+(.*)$/);
-    const last = out[out.length - 1];
-    if (m) {
-      const kind = m[1] ? 'ul' : 'ol';
-      if (last && last.kind === kind) last.items.push(m[3]);
-      else out.push({ kind, items: [m[3]] });
-      open = false;
-    } else if (open && last?.kind === 'p' && !/^\*\*[^*]+\*\*/.test(line))
-      last.lines.push(line); // a line opening in bold ("**Label:**") starts a paragraph
-    else {
-      out.push({ kind: 'p', lines: [line] });
-      open = true;
-    }
-  }
-  return out;
-}
 
 function Tip({ id, info, at }: { id: string; info: CiteInfo; at: DOMRect }) {
   const w = Math.min(336, innerWidth - 24);
@@ -316,6 +286,32 @@ export function AiText({
               {tail}
             </p>
           );
+        if (b.kind === 'table')
+          return (
+            <div key={i} className="ai-table-wrap">
+              <table className="ai-table">
+                <thead>
+                  <tr>
+                    {b.head.map((c, j) => (
+                      <th key={j} scope="col">
+                        {inline(c, map)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((r, j) => (
+                    <tr key={j}>
+                      {r.map((c, k) => (
+                        <td key={k}>{inline(c, map)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {tail}
+            </div>
+          );
         const L = b.kind;
         return (
           <L key={i}>
@@ -393,14 +389,34 @@ export const left = (q?: Quota) => (q ? Math.max(0, q.cap - q.used) : null);
 export const quotaText = (q?: Quota) => (q ? `${left(q)} of ${q.cap} AI requests left today` : '');
 
 /** How well an answer stood on the notes: cited facts, said the notes do not cover it, or neither (treat with care). */
-export function Grounding({ grounded, cites }: { grounded?: Grounded; cites?: number }) {
+/** What to double-check in an otherwise grounded answer. */
+function CheckNote({ checks }: { checks?: Checks }) {
+  if (!checks || (!checks.uncited && !checks.numbers.length)) return null;
+  const parts = [
+    checks.uncited ? `${checks.uncited} sentence${checks.uncited === 1 ? '' : 's'} without a cited fact` : '',
+    checks.numbers.length ? `check ${checks.numbers.join(', ')} (in none of the facts)` : '',
+  ].filter(Boolean);
+  return (
+    <span
+      className="ai-note"
+      title="These parts do not come from a Lightbox fact the AI was given. Verify them before you rely on them."
+    >
+      · {parts.join(' · ')}
+    </span>
+  );
+}
+
+export function Grounding({ grounded, cites, checks }: { grounded?: Grounded; cites?: number; checks?: Checks }) {
   if (!grounded) return null;
   if (grounded === 'grounded')
     return (
-      <span className="ai-ground is-grounded" title="Every cited id is a Lightbox fact the AI was given">
-        <CircleCheck size={12} aria-hidden="true" />
-        Grounded on {cites ?? 0} fact{cites === 1 ? '' : 's'}
-      </span>
+      <>
+        <span className="ai-ground is-grounded" title="Every cited id is a Lightbox fact the AI was given">
+          <CircleCheck size={12} aria-hidden="true" />
+          Grounded on {cites ?? 0} fact{cites === 1 ? '' : 's'}
+        </span>
+        <CheckNote checks={checks} />
+      </>
     );
   if (grounded === 'not-covered')
     return (
@@ -412,15 +428,22 @@ export function Grounding({ grounded, cites }: { grounded?: Grounded; cites?: nu
   return (
     <span
       className="ai-ground is-unsourced"
-      title="The AI cited no Lightbox fact, so this may come from its own memory"
+      title="The AI cited no Lightbox fact it was given, so this may come from its own memory"
     >
       <TriangleAlert size={12} aria-hidden="true" />
-      No fact cited · treat with care
+      {cites ? 'Cites ids it was not given' : 'No fact cited'} · treat with care
     </span>
   );
 }
 
-/** Thumbs up/down for an AI answer. Pressing the same thumb again clears the vote. */
+const WHY = [
+  ['wrong', 'Wrong'],
+  ['unclear', 'Unclear'],
+  ['unsourced', 'Not in the notes'],
+  ['long', 'Too long'],
+  ['other', 'Other'],
+] as const;
+/** Thumbs up/down for an AI answer. Pressing the same thumb again clears the vote; a thumbs-down asks why. */
 export function Thumbs({
   kind,
   refId,
@@ -431,20 +454,41 @@ export function Thumbs({
   initial?: -1 | 0 | 1;
 }) {
   const [vote, setVote] = useState(initial);
+  const [why, setWhy] = useState<string | null>(null);
   useEffect(() => setVote(initial), [initial, refId]);
+  const post = (body: object) =>
+    fetch('/api/ai/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, ref: refId, ...body }),
+    }).catch(() => null);
   const send = async (v: -1 | 1) => {
     const next = vote === v ? 0 : v,
       prev = vote;
     setVote(next);
-    const r = await fetch('/api/ai/feedback', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, ref: refId, vote: next }),
-    }).catch(() => null);
-    if (!r?.ok) setVote(prev);
+    setWhy(next === -1 ? '' : null);
+    const r = await post({ vote: next });
+    if (!r?.ok) {
+      setVote(prev);
+      setWhy(null);
+    }
+  };
+  const reason = async (r: string) => {
+    setWhy(r);
+    await post({ vote: -1, reason: r });
   };
   return (
     <span className="ai-thumbs" role="group" aria-label="Was this helpful?">
+      {why === '' && (
+        <span className="ai-why" role="group" aria-label="What was wrong with it?">
+          {WHY.map(([k, label]) => (
+            <button key={k} type="button" className="ai-chip" onClick={() => reason(k)}>
+              {label}
+            </button>
+          ))}
+        </span>
+      )}
+      {why && <span className="ai-note">Thanks, noted.</span>}
       <button
         type="button"
         className="ai-thumb"

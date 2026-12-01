@@ -90,6 +90,8 @@ function Flashcards({ uid }: { uid: number }) {
   const startedAt = useRef(Date.now());
   const rated = useRef<Rated[]>([]);
   const [canBack, setCanBack] = useState(false);
+  // Memory hooks for leech cards, from the class's shared AI explanation (read from the cache, never a request).
+  const [hooks, setHooks] = useState<Record<string, string | null>>({});
 
   const load = useCallback(async () => {
     setQueue(null);
@@ -179,6 +181,14 @@ function Flashcards({ uid }: { uid: number }) {
   useEffect(() => {
     shownAt.current = Date.now();
   }, [cur]);
+  const leechId = cur && !cur.isNew && cur.card.lapses >= leech ? cur.factId : null;
+  useEffect(() => {
+    if (!leechId || leechId in hooks || leechId.startsWith('U')) return;
+    fetch(`/api/ai/hook?fact=${encodeURIComponent(leechId)}`)
+      .then((r) => (r.ok ? r.json() : { hook: null }))
+      .then((j) => setHooks((h) => ({ ...h, [leechId]: j.hook ?? null })))
+      .catch(() => {});
+  }, [leechId, hooks]);
 
   // Read aloud: when on, each card's question is spoken, then its answer once shown.
   const [canSpeak, setCanSpeak] = useState(false);
@@ -418,6 +428,7 @@ function Flashcards({ uid }: { uid: number }) {
 
   const total = done.n + queue.length;
   const isLeech = !cur.isNew && cur.card.lapses >= leech;
+  const hook = isLeech ? hooks[cur.factId] : undefined;
   return (
     <div className="mx-auto max-w-2xl">
       {offlineNote && <div className="mb-3">{offlineNote}</div>}
@@ -484,6 +495,12 @@ function Flashcards({ uid }: { uid: number }) {
         <p className="mt-3 flex items-center gap-1.5 text-xs text-accent">
           <Sparkles size={13} />
           Opened from a topic note
+        </p>
+      )}
+      {isLeech && flipped && hook && (
+        <p className="mt-3 rounded-lg border border-line px-3 py-2 text-sm">
+          <span className="badge s-edition mr-2">AI memory hook</span>
+          {hook}
         </p>
       )}
       {isLeech && flipped && (

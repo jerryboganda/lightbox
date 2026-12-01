@@ -1,4 +1,6 @@
 ---
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
 import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
 import Status from '../../components/Status.astro';
@@ -15,6 +17,14 @@ import { bestMatch, pageText, segment, sourceHref, textLabel, unitsByFile, unitW
 import { factContext } from '../../server/study';
 import { isPlayable } from '../../lib/quiz';
 import { linkParts } from '../../lib/text';
+import { images, mcqById } from '../../lib/data';
+import { questionsOn } from '../../server/qlinks';
+import { db, now } from '../../server/db';
+import { recallOf } from '../../server/learner';
+import { DAY } from '../../lib/time';
+
+const mods = import.meta.glob<{ default: ImageMetadata }>('/src/assets/atlas/*', { eager: true });
+const byName = new Map(Object.entries(mods).map(([p, m]) => [p.split('/').pop()!, m.default]));
 
 const f = factById.get(Astro.params.id ?? '');
 let d = null;
@@ -38,6 +48,36 @@ if (f) {
     row: unitsByFile.get(f.file)?.find((p) => p.page === f.unit),
   };
 } else Astro.response.status = 404;
+// The learning hub: my memory of this fact, the questions that asked it, and its image.
+const uid = Astro.locals.user!.id;
+const mine = f
+  ? (db.prepare('SELECT card, due FROM srs_cards WHERE user_id = ? AND fact_id = ?').get(uid, f.id) as
+      { card: string; due: number } | undefined)
+  : undefined;
+const memory = mine
+  ? {
+      recall: recallOf(JSON.parse(mine.card), now()),
+      dueIn: Math.max(0, Math.round((mine.due - now()) / DAY)),
+      due: mine.due <= now(),
+    }
+  : null;
+const asked = f
+  ? questionsOn(f.id)
+      .map((q) => mcqById.get(q)!)
+      .filter(Boolean)
+  : [];
+const pics = f
+  ? await Promise.all(
+      images
+        .filter((i) => i.sourceFile === f.file && i.page === f.unit && byName.has(i.file))
+        .slice(0, 2)
+        .map(async (i) => ({
+          file: i.file,
+          caption: i.caption.split('\n').find((l) => l.trim()) ?? '',
+          src: (await getImage({ src: byName.get(i.file)!, width: 480, format: 'webp', quality: 70 })).src,
+        })),
+    )
+  : [];
 const groups = d
   ? (
       [
@@ -305,10 +345,25 @@ const groups = d
                 <summary class="btn btn-sm">Show answer</summary>
                 <p class="longform mt-3 border-t border-line pt-3 text-muted">{d.card.back}</p>
               </details>
-              <a href={`/practice/cards?focus=${d.f.id}`} class="tile-link mt-3">
-                Review this card
-                <Icon name="ArrowUpRight" size={14} />
-              </a>
+              <p class="mt-3 text-xs text-muted" data-memory>
+                {memory
+                  ? memory.recall === null
+                    ? 'In your deck, not reviewed yet.'
+                    : `Your recall now: ${Math.round(memory.recall * 100)}% · ${memory.due ? 'due now' : `next due in ${memory.dueIn} day${memory.dueIn === 1 ? '' : 's'}`}`
+                  : 'Not in your deck yet.'}
+              </p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                {!memory && (
+                  <button type="button" class="btn btn-sm" data-learn={d.f.id}>
+                    <Icon name="Plus" size={14} />
+                    Add to my deck
+                  </button>
+                )}
+                <a href={`/practice/cards?focus=${d.f.id}`} class="btn btn-sm btn-ghost">
+                  Review now
+                  <Icon name="ArrowUpRight" size={14} />
+                </a>
+              </div>
             </section>
           )}
           {d.topics.length > 0 && (
@@ -320,7 +375,7 @@ const groups = d
               <ul class="mt-2 divide-y divide-line">
                 {d.topics.map((t) => (
                   <li>
-                    <a href={`/study/${t.system}/${t.slug}`} class="group flex items-center gap-3 py-2.5">
+                    <a href={`/study/${t.system}/${t.slug}#f-${d.f.id}`} class="group flex items-center gap-3 py-2.5">
                       <span class="min-w-0 flex-1">
                         <span class="block truncate text-sm transition-colors group-hover:text-accent">{t.title}</span>
                         <span class="block truncate text-xs text-muted">{SYSTEMS[t.system]?.label}</span>
@@ -336,14 +391,35 @@ const groups = d
               </ul>
             </section>
           )}
-          {d.mcqs.length > 0 && (
+          {pics.length > 0 && (
+            <section class="reveal" style="--i:6">
+              <h2 class="sec-h">
+                <Icon name="Image" size={16} class="text-accent" />
+                Image on this page
+              </h2>
+              {pics.map((p) => (
+                <figure class="mt-2">
+                  <a href={d.src}>
+                    <img
+                      src={p.src}
+                      alt={p.caption || 'Image from the source page'}
+                      loading="lazy"
+                      class="w-full rounded-lg border border-line"
+                    />
+                  </a>
+                  {p.caption && <figcaption class="mt-1 line-clamp-2 text-xs text-muted">{p.caption}</figcaption>}
+                </figure>
+              ))}
+            </section>
+          )}
+          {asked.length > 0 && (
             <section class="reveal" style="--i:7">
               <h2 class="sec-h">
-                <Icon name="Target" size={16} class="text-accent" />
-                MCQs from this page
+                <Icon name="CircleHelp" size={16} class="text-accent" />
+                Past-paper questions on this fact
               </h2>
               <ul class="mt-2 divide-y divide-line">
-                {d.mcqs.map((m) => (
+                {asked.map((m) => (
                   <li>
                     <a
                       href={isPlayable(m) ? `/practice/mcq?q=${m.qid}` : undefined}
@@ -356,6 +432,31 @@ const groups = d
                     </a>
                   </li>
                 ))}
+              </ul>
+            </section>
+          )}
+          {d.mcqs.some((m) => !asked.includes(m)) && (
+            <section class="reveal" style="--i:7">
+              <h2 class="sec-h">
+                <Icon name="Target" size={16} class="text-accent" />
+                MCQs from this page
+              </h2>
+              <ul class="mt-2 divide-y divide-line">
+                {d.mcqs
+                  .filter((m) => !asked.includes(m))
+                  .map((m) => (
+                    <li>
+                      <a
+                        href={isPlayable(m) ? `/practice/mcq?q=${m.qid}` : undefined}
+                        class:list={['block py-2.5', { group: isPlayable(m) }]}
+                      >
+                        <span class="num text-xs text-muted">{m.qid}</span>
+                        <span class="mt-0.5 line-clamp-2 block text-sm transition-colors group-hover:text-accent">
+                          {m.stem}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
               </ul>
             </section>
           )}
@@ -431,6 +532,26 @@ const groups = d
       } catch {
         toast('Could not copy the link', 'bad');
       }
+    });
+    // Add to my deck: the card joins today's new cards.
+    document.querySelectorAll<HTMLButtonElement>('[data-learn]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        const r = await fetch('/api/srs/learn', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ factIds: [b.dataset.learn] }),
+        }).catch(() => null);
+        if (r?.ok) {
+          const m = document.querySelector('[data-memory]');
+          if (m) m.textContent = 'In your deck, not reviewed yet.';
+          b.remove();
+          toast('Added to your deck', 'ok');
+        } else {
+          b.disabled = false;
+          toast('Could not add the card. Check your connection.', 'bad');
+        }
+      };
     });
   }
   init();

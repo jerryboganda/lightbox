@@ -60,7 +60,7 @@ export default function NextStep({ className = '' }: { className?: string }) {
       role="group"
     >
       <div className="min-w-0 flex-1">
-        <div className="text-xs text-faint">
+        <div className="text-xs text-muted">
           Next in today&rsquo;s plan · about {left.mins} min left{left.steps > 1 ? ` in ${left.steps} steps` : ''}
         </div>
         <div className="text-sm">

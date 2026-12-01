@@ -87,11 +87,13 @@ beforeEach(() => {
   vi.stubEnv('OPENCODE_API_KEY', 'test-key');
   for (const k of ['AI_MODEL', 'AI_BASE_URL', 'AI_FALLBACK', 'AI_FALLBACK_MODEL', 'AI_DAILY_CAP']) vi.stubEnv(k, '');
   db.exec('DELETE FROM ai_usage; DELETE FROM ai_cache;');
+  AI.retryMs = 0;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   AI.queueMs = 8_000;
+  AI.retryMs = 1500;
 });
 
 describe('gateway', () => {
@@ -110,7 +112,7 @@ describe('gateway', () => {
     });
     expect(JSON.parse(init.body)).toMatchObject({
       model: 'deepseek-v4.1-flash',
-      reasoning_effort: 'max',
+      reasoning_effort: 'high', // the tutor's own effort (EFFORT in src/server/ai.ts)
       stream: false,
       max_tokens: 300,
       messages: [{ role: 'user', content: 'hi' }],
@@ -150,13 +152,18 @@ describe('gateway', () => {
 
   it('maps failures to friendly messages and does not count them', async () => {
     const u = ids['ai-m1'];
-    fetchMock.mockResolvedValueOnce(new Response('down', { status: 500 }));
+    // A busy or failing gateway is tried once more before the error is shown.
+    fetchMock
+      .mockResolvedValueOnce(new Response('down', { status: 500 }))
+      .mockResolvedValueOnce(new Response('down', { status: 500 }));
     await expect(run(call(u))).rejects.toMatchObject({ status: 502, message: MSG.silent });
     fetchMock.mockResolvedValueOnce(new Response('no', { status: 401 }));
     await expect(run(call(u))).rejects.toMatchObject({ status: 502, message: MSG.unavailable });
-    fetchMock.mockResolvedValueOnce(new Response('slow down', { status: 429 }));
+    fetchMock
+      .mockResolvedValueOnce(new Response('slow down', { status: 429 }))
+      .mockResolvedValueOnce(new Response('slow down', { status: 429 }));
     await expect(run(call(u))).rejects.toMatchObject({ status: 429, message: MSG.busy });
-    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed')).mockRejectedValueOnce(new TypeError('fetch failed'));
     await expect(run(call(u))).rejects.toMatchObject({ status: 504, message: MSG.silent });
     fetchMock.mockResolvedValueOnce(json(''));
     await expect(run(call(u))).rejects.toMatchObject({ message: MSG.silent });
@@ -166,10 +173,13 @@ describe('gateway', () => {
   it('falls back to paid Zen only when Go fails with a 5xx', async () => {
     vi.stubEnv('AI_FALLBACK', 'zen');
     vi.stubEnv('AI_FALLBACK_MODEL', 'paid-model');
-    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(json('from zen'));
+    fetchMock
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('', { status: 503 })) // Go is tried twice first
+      .mockResolvedValueOnce(json('from zen'));
     expect((await run(call(ids['ai-m1']))).text).toBe('from zen');
-    expect(fetchMock.mock.calls[1][0]).toBe('https://opencode.ai/zen/v1/chat/completions');
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('paid-model');
+    expect(fetchMock.mock.calls[2][0]).toBe('https://opencode.ai/zen/v1/chat/completions');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).model).toBe('paid-model');
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce(new Response('', { status: 403 }));
     await expect(run(call(ids['ai-m1']))).rejects.toMatchObject({ message: MSG.unavailable });

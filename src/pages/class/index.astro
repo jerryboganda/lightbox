@@ -21,7 +21,13 @@ import { DAY } from '../../lib/time';
 
 const me = Astro.locals.user!;
 const stats = classStats();
-const boards: Record<Board, Standing[]> = { week: leaderboard('week'), all: leaderboard('all') };
+// Students who hid themselves are left off for everyone else; ranks close up around them.
+const visible = (rows: Standing[]) => {
+  const v = rows.filter((r) => !r.hidden || r.id === me.id).map((r) => ({ ...r }));
+  v.forEach((r, i) => (r.rank = i && v[i - 1].points === r.points ? v[i - 1].rank : i + 1));
+  return v;
+};
+const boards: Record<Board, Standing[]> = { week: visible(leaderboard('week')), all: visible(leaderboard('all')) };
 const polls = openPolls(3);
 const recent = feed(6);
 const shared = sharedCollections().slice(0, 6);
@@ -51,9 +57,11 @@ const split = (rows: Standing[]) => {
   return { podium, head: rest.slice(0, SHOWN - podium.length), tail: rest.slice(SHOWN - podium.length) };
 };
 const RULES = [
-  ['Layers', 'Card review', `${POINTS.review} point each`],
+  ['Layers', 'Card remembered (Again earns nothing)', `${POINTS.review} point each`],
   ['Target', 'MCQ right, keyed questions', `${POINTS.mcq} points per question, once per period`],
-  ['Timer', 'Exam or TOACS item answered', `${POINTS.exam} point each`],
+  ['RotateCcw', 'Mistake cleared', `${POINTS.cleared} points each`],
+  ['Goal', 'Day your card goal was met', `${POINTS.goalDay} points a day`],
+  ['Swords', 'Weekly challenge', `${POINTS.challenge} points per right answer`],
   ['ArrowBigUp', 'Upvote on your comment', `${POINTS.upvote} points each`],
   [
     'Flame',
@@ -253,6 +261,13 @@ const RULES = [
             private.
           </p>
         </details>
+        <form method="post" action="/api/class/leaderboard" class="mt-3">
+          <input type="hidden" name="hidden" value={mine?.hidden ? '0' : '1'} />
+          <button class="btn btn-sm btn-ghost">
+            {mine?.hidden ? 'Show me on the board again' : 'Hide me from the board'}
+          </button>
+          {mine?.hidden && <span class="text-xs text-muted"> Only you see your place.</span>}
+        </form>
       </section>
       <section class="panel tile o3 reveal" style="--i:6" aria-labelledby="feed-h">
         <header class="tile-h">

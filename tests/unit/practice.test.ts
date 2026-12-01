@@ -87,6 +87,7 @@ describe('builder input', () => {
       papers: ['FEB2025'],
       systems: ['chest'],
       topics: [],
+      qids: [], // exact questions, for class traps
       status: ['keyed'],
       history: 'any',
     });

@@ -1,0 +1,124 @@
+---
+import App from '../../../layouts/App.astro';
+import Icon from '../../../components/Icon.astro';
+import Status from '../../../components/Status.astro';
+import { SYSTEMS } from '../../../lib/data';
+import { isSheetKind, numberParts, sheetFacts, SHEETS, type SheetKind } from '../../../lib/sheets';
+
+// /study/<system>/sheets?kind=numbers|classifications|next-steps|signs|traps
+const { system } = Astro.params;
+const meta = SYSTEMS[system!];
+if (!meta) return Astro.redirect('/study');
+const asked = Astro.url.searchParams.get('kind');
+const kinds = (Object.keys(SHEETS) as SheetKind[]).filter((k) => sheetFacts(system!, k).length);
+const kind: SheetKind | undefined = isSheetKind(asked) && kinds.includes(asked) ? asked : kinds[0];
+const list = kind ? sheetFacts(system!, kind) : [];
+---
+
+<App
+  title={`${kind ? SHEETS[kind].label : 'Sheets'}: ${meta.label}`}
+  crumbs={[
+    { label: 'Study', href: '/study' },
+    { label: meta.label, href: `/study/${system}` },
+  ]}
+>
+  <header class="reveal flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-medium">Rapid review: {meta.label}</h1>
+      <p class="mt-1 text-muted">{kind ? SHEETS[kind].blurb : 'No sheets for this system yet.'}</p>
+    </div>
+    <div class="flex gap-2" data-no-print>
+      <button type="button" class="btn btn-sm" data-cover aria-pressed="false">
+        <Icon name="EyeOff" size={15} />
+        Cover
+      </button>
+      <button type="button" class="btn btn-sm btn-ghost" data-print-sheet>
+        <Icon name="Printer" size={15} />
+        Print
+      </button>
+    </div>
+  </header>
+  <nav class="mt-4 flex flex-wrap gap-2" aria-label="Sheets" data-no-print>
+    {kinds.map((k) => (
+      <a href={`?kind=${k}`} class="chip" aria-current={k === kind ? 'page' : undefined}>
+        {SHEETS[k].label} <span class="num text-faint">{sheetFacts(system!, k).length}</span>
+      </a>
+    ))}
+  </nav>
+  {kind && (
+    <ol class="rr-sheet mt-5 divide-y divide-line panel" data-sheet={kind}>
+      {list.map((f) => (
+        <li class="flex gap-3 px-4 py-3">
+          <a href={`/facts/${f.id}`} class="num shrink-0 text-xs text-faint hover:text-accent">
+            {f.id}
+          </a>
+          <p class="longform min-w-0 flex-1">
+            {kind === 'numbers' ? (
+              numberParts(f.fact).map((p, i) =>
+                i % 2 ? (
+                  <span class="cv" tabindex="0">
+                    {p}
+                  </span>
+                ) : (
+                  p
+                ),
+              )
+            ) : (
+              <span class="cv" tabindex="0">
+                {f.fact}
+              </span>
+            )}
+            {kind === 'traps' && f.paperDiffers && (
+              <span class="mt-1 block text-sm text-signal">Paper says: {f.paperDiffers}</span>
+            )}
+          </p>
+          <Status label={f.label} />
+        </li>
+      ))}
+    </ol>
+  )}
+</App>
+
+<script>
+  function init() {
+    const sheet = document.querySelector<HTMLElement>('[data-sheet]'),
+      b = document.querySelector<HTMLButtonElement>('[data-cover]');
+    if (!sheet || !b) return;
+    b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      sheet.classList.toggle('covered', on);
+      sheet.querySelectorAll('.cv').forEach((c) => c.classList.remove('shown'));
+    };
+    sheet.onclick = (e) => (e.target as Element).closest('.cv')?.classList.add('shown');
+    sheet.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const c = (e.target as Element).closest('.cv');
+        if (c && sheet.classList.contains('covered')) {
+          e.preventDefault();
+          c.classList.add('shown');
+        }
+      }
+    };
+    document.querySelector<HTMLButtonElement>('[data-print-sheet]')!.onclick = () => window.print();
+  }
+  init();
+  document.addEventListener('astro:after-swap', init);
+</script>
+
+<style>
+  .chip[aria-current='page'] {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+  .covered .cv:not(.shown) {
+    filter: blur(6px);
+    cursor: pointer;
+    user-select: none;
+  }
+  @media print {
+    .covered .cv {
+      filter: none;
+    }
+  }
+</style>

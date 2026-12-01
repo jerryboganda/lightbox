@@ -1,0 +1,104 @@
+---
+import Icon from '../../components/Icon.astro';
+import { classRadar } from '../../server/admin';
+import { dayKey } from '../../lib/time';
+
+// Every student at a glance, worst first: who never signed in, who has gone quiet, who is behind pace.
+const FLAG: Record<string, string> = { never: 'Never signed in', silent: 'Silent 3+ days', behind: 'Behind pace' };
+const rows = classRadar().sort((a, b) => b.flags.length - a.flags.length || a.readiness - b.readiness);
+const day = (t: number | null) => (t ? dayKey(t) : '–');
+---
+
+<section class="panel overflow-hidden" aria-labelledby="radar-h">
+  <header class="px-5 pt-4">
+    <h3 id="radar-h" class="text-sm font-medium">
+      Class radar
+    </h3>
+    <p class="mt-0.5 text-xs text-muted">
+      <span class="num">{rows.length}</span> students, flagged ones first. A nudge sends one in-app notification saying
+      what would help most.
+    </p>
+  </header>
+  <div class="overflow-x-auto p-3">
+    <table class="w-full text-sm">
+      <thead class="text-left text-xs text-muted">
+        <tr>
+          <th scope="col" class="p-2">
+            Student
+          </th>
+          <th scope="col" class="p-2">
+            Flags
+          </th>
+          <th scope="col" class="p-2 text-right">
+            Readiness
+          </th>
+          <th scope="col" class="p-2 text-right">
+            Exam in
+          </th>
+          <th scope="col" class="p-2 text-right">
+            Due
+          </th>
+          <th scope="col" class="p-2">
+            Last study
+          </th>
+          <th scope="col" class="p-2 text-right">
+            Streak
+          </th>
+          <th scope="col" class="p-2">
+            <span class="sr-only">Nudge</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line">
+        {rows.map((r) => (
+          <tr>
+            <th scope="row" class="p-2 text-left font-normal">
+              {r.name} <span class="text-xs text-muted">{r.username}</span>
+            </th>
+            <td class="p-2">
+              {r.flags.map((f) => (
+                <span class:list={['badge mr-1', f === 'behind' ? 's-unchecked' : 's-disputed']}>{FLAG[f]}</span>
+              ))}
+            </td>
+            <td class="num p-2 text-right">{r.readiness}</td>
+            <td class="num p-2 text-right">{r.examDays === null ? '–' : `${r.examDays} d`}</td>
+            <td class="num p-2 text-right">{r.backlog}</td>
+            <td class="num p-2">{day(r.lastStudy || null)}</td>
+            <td class="num p-2 text-right">{r.streak}</td>
+            <td class="p-2">
+              <button type="button" class="btn btn-sm btn-ghost" data-nudge={r.id} aria-label={`Nudge ${r.name}`}>
+                <Icon name="BellRing" size={14} />
+                Nudge
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  import { toast } from '../../scripts/toast';
+  function init() {
+    document.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        const r = await fetch('/api/admin/radar', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: Number(b.dataset.nudge) }),
+        }).catch(() => null);
+        if (r?.ok) {
+          b.textContent = 'Nudged';
+          toast('Nudge sent', 'ok');
+        } else {
+          b.disabled = false;
+          toast('Could not send the nudge. Try again.', 'bad');
+        }
+      };
+    });
+  }
+  init();
+  document.addEventListener('astro:after-swap', init);
+</script>

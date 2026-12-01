@@ -291,6 +291,7 @@ export function myData(uid: number) {
     readingTime: all(
       'SELECT kind, started_at startedAt, seconds FROM active_time WHERE user_id = ? ORDER BY started_at, id',
     ),
+    selfTests: all('SELECT fact_id factId, knew, at FROM self_tests WHERE user_id = ? ORDER BY at, id'),
     cardsPutOff: all('SELECT fact_id factId, until FROM snoozes WHERE user_id = ? ORDER BY until, fact_id'),
     plans: all('SELECT day, minutes, steps, created_at createdAt FROM plans WHERE user_id = ? ORDER BY day').map(
       (p: any) => ({ ...p, steps: JSON.parse(p.steps).steps }),

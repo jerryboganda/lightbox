@@ -278,6 +278,14 @@ const textless = facts.filter((f) => !pagetext[`${f.file}|${f.unit}`]).length;
 if (textless > facts.length * 0.1) throw new Error(`page text missing for ${textless} facts`);
 const orphan = anki.filter((a) => !facts.find((f) => f.id === a.factId));
 if (orphan.length) throw new Error(`anki rows without a fact: ${orphan.length}`);
+// Every fact a topic line cites must exist, or the reader shows dead links.
+const factIds = new Set(facts.map((f) => f.id));
+const dangling = [
+  ...new Set(
+    topics.flatMap((t) => t.sections.flatMap((s) => s.bullets.flatMap((b) => b.ids))).filter((id) => !factIds.has(id)),
+  ),
+];
+if (dangling.length) throw new Error(`topic lines cite unknown facts: ${dangling.slice(0, 5).join(', ')}`);
 
 fs.mkdirSync(OUT, { recursive: true });
 const w = (n, d) => fs.writeFileSync(path.join(OUT, n), JSON.stringify(d, null, 0) + '\n');

@@ -25,7 +25,7 @@ The plan stays the same all day. Changing the time makes a new plan and keeps wh
 Home also shows:
 
 - **Your streak.** A study day is any day with a card review, an answered question (the bank, a quiz, an exam or a TOACS station) or a focus session of a minute or more. Home, Analytics and the leaderboard count it the same way. You earn a **streak freeze** (the snowflake) for every 7 days in a row, up to 2. If you miss a day, a freeze covers it and your streak survives. Study the next day to keep it.
-- **Readiness.** Your exam readiness today and a projection for exam day if you keep your current pace.
+- **Readiness.** Your exam readiness today, a projection for exam day if you keep your current pace and, once you set an exam date, the phase you're in: **Build** (learn the deck), **Consolidate** (the last 14 days: reviews, mistakes and questions) or **Taper** (the last 3 days: light review). Today's plan follows the phase.
 - **This week in class:** the weekly challenge, class polls waiting for your vote and the newest discussion.
 - **Mistakes to retry**, **continue where you left off** and any announcements.
 
@@ -43,11 +43,11 @@ Every fact, and every line of the topic notes, carries a status:
 | **Disputed** (red) | The sources disagree. Both positions are kept. |
 | **Edition clash** (violet) | An older text and a newer guideline differ. Both are kept. |
 
-Tap **Status key** (on a topic note or the fact explorer) to see what the colours mean. Open any fact (`/facts/<id>`) to see its source page, its evidence and the original page text.
+Tap **Status key** (on a topic note or the fact explorer) to see what the colours mean. Open any fact (`/facts/<id>`) to see its source page, its evidence and the original page text. It is also a learning hub: your recall of its card and when it is next due (or **Add to my deck**), **Review now**, the past-paper questions that asked it, the image on its page, and links back to the exact line in each topic note.
 
 ## Find anything: Ctrl K
 
-Press **Ctrl K** or **/** (or tap the search icon) to search facts, topics, MCQs and image captions from any page. The palette can also jump to any page or start the focus timer.
+Press **Ctrl K** or **/** (or tap the search icon) to search facts, topics, MCQs, image captions, admin-approved AI questions and your own notes, highlights, cards and collections from any page. The best match comes first, whatever kind it is. The palette can also jump to any page or start the focus timer.
 
 - **Shorthand works.** Type `RML collapse`, `SUFE` or `DCIS` and Lightbox also searches for "right middle lobe", "slipped upper femoral epiphysis" and "ductal carcinoma in situ".
 - **Either spelling works.** `hemorrhage` finds "haemorrhage", and `edema` finds "oedema".
@@ -72,9 +72,11 @@ Shortcuts switch off while you're typing in a box, so they never get in the way 
 
 - **Study** (`/study`): 183 topic notes grouped into 13 systems. A topic's contents list follows you as you scroll.
 - **Compare topics** (`/study/compare`): put two to four topics side by side.
-- **Print all** on a system page: printable notes with the statuses written out.
+- **Print all** on a system page: printable notes with the statuses written out. System pages also show which topics you've read and your mastery of each.
+- **Rapid review** on a system page (`/study/<system>/sheets`): one list per kind of fact (numbers, classifications, next steps, signs and MCQ traps). **Cover** hides them (only the figures on the numbers sheet) until you tap each one; **Print** gives a clean copy.
 - **Fact explorer** (`/facts`): filter all 463 facts by status, source, kind or system. Your filters are kept in the address, so you can bookmark a view.
-- **Atlas** (`/atlas`): 69 images with their exact source captions. Tap an image to zoom.
+- **Atlas** (`/atlas`): 69 images with their exact source captions. Tap an image to zoom. Each links to its source page, its facts and its topic, and topic notes and fact pages show the images printed on their pages.
+- **Exam traps** (`/review`): disputed MCQs, open disputes, figures where the paper differs from the source, and edition clashes. Unchecked facts, questions Lightbox could not answer blind and the pipeline are on **About the data** (`/about`).
 - **Focus mode** (the expand icon in the top bar) hides the navigation so you can read.
 
 ### Reading a note
@@ -83,7 +85,7 @@ Notes open in the **Quiet** view: a coloured dot on every line, a badge only for
 
 ### Tools in a topic note
 
-The buttons at the top of every topic note help you learn it, not just read it:
+The three main buttons at the top of every topic note are **Learn this topic**, **Self-test** and **Ask tutor**; **More** holds Listen, Compare, Save as PDF and Viva me; **Generate MCQs** and **Report** sit beside it. Abbreviations Lightbox knows (RML, CTPA…) are underlined: hover or tap one to see what it stands for. **Next** at the end goes to the next topic in the system you haven't read yet.
 
 - **Mastery dots** next to each point show how well you recall its flashcard: strong, learning or lapsed.
 - **Learn this topic** starts a flashcard session with just this topic's cards.
@@ -125,9 +127,9 @@ Open **Practice › Flashcards** (`/practice/cards`). The 420 cards come from ve
    On a phone you can also swipe: right for Good, left for Again.
 3. Be honest. Pressing Again isn't a failure. It brings the card back sooner, which is exactly what you want.
 
-You get **20 new cards a day**, plus whatever is due. Once you set your exam date, Lightbox paces new cards instead, so that the whole deck is learned about two weeks before the exam and the last stretch is reviews only. The Flashcards page tells you whether you're on track.
+You get **20 new cards a day**, plus whatever is due. New cards on facts that past papers asked come first, then the systems you rated yourself least sure of. Due cards come most at risk first (lowest predicted recall, past-paper facts weighted up), and when more are due than today's time allows, the plan says how many days the backlog takes. Once you set your exam date, Lightbox paces new cards instead, so that the whole deck is learned about two weeks before the exam and the last stretch is reviews only. The Flashcards page tells you whether you're on track.
 
-Cards you fail come back within the same session. Tapped the wrong rating? **Back** (← or Z) brings the last card back so you can rate it again, **Skip** (→ or S) moves a card to the end of the session without rating it, and **Not now** (N) puts it off until tomorrow (**Undo** brings it straight back). Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
+Cards you fail come back within the same session. Tapped the wrong rating? **Back** (← or Z) brings the last card back so you can rate it again, **Skip** (→ or S) moves a card to the end of the session without rating it, and **Not now** (N) puts it off until tomorrow (**Undo** brings it straight back). Reviews save even when you're offline and sync when you reconnect. After you've opened Flashcards online, it also opens with no connection, using the cards saved on that device. Flag a card as a **weak spot** to drill it later. A wrong or guessed answer in the bank, a quiz or an exam puts its matching flashcard in today's reviews. A card you forget 4 times becomes a **leech**: it's marked weak automatically and offers **Fix this topic**.
 
 Two more settings help:
 
@@ -177,7 +179,7 @@ Tap an existing highlight to recolour it, edit its note or delete it. Keyboard u
 - **Notes:** your private notes, with **Highlights** grouped by page. **Turn highlights into flashcards** puts every highlighted fact on a spaced schedule in one tap.
 - **My cards:** the flashcards you made. You can edit or delete them here.
 - **History:** what you read, answered and reviewed over the last 30 days.
-- **My high-yield sheet** (`/library/high-yield`): a one-page revision sheet built from what *you* keep missing: lapsed cards, Again ratings, wrong answers and weak marks from the last 90 days. Weak topics come first, worst first, and every line keeps its status and fact IDs. It changes as you improve. Print it, or save it as a PDF for the night before the exam.
+- **My high-yield sheet** (`/library/high-yield`): a one-page revision sheet built from what *you* keep missing: lapsed cards, Again ratings, wrong answers and weak marks from the last 90 days. Weak topics come first, worst first, and every line keeps its status and fact IDs. It changes as you improve. Print it, or save it as a PDF for the night before the exam. It also takes facts behind the questions in your mistake bank, and a fact you remember well again (90% predicted recall or more) drops off. Narrow it to one system, or pick **One page** or **Tonight** for a single printed page of your worst topics and facts.
 
 ## Export to Anki
 
@@ -202,20 +204,27 @@ The timer pill sits in the bottom corner of every page.
 
 - **Sessions:** start a **25/5** or **50/10** Pomodoro. It keeps running as you move between pages. You can show the countdown in the tab title or play a soft chime when a phase ends.
 - **Daily goals:** goals for cards, MCQs and study minutes, plus an optional exam date. Until you set your own in the timer panel, they follow today's plan. Turn **Set from today's plan** back on to return to that. Study time counts itself: time on cards and questions, and reading a topic, fact or source page while you use it, with a focus session or not. A minute counted two ways counts once.
-- **Daily reminder** (**Account › Study settings**): one notification a day, at the time you choose, with your due cards and mistakes. It's skipped on days you've already cleared them. On iPhone, add Lightbox to your Home Screen first.
-- **Analytics** (`/analytics`): your activity heatmap, mastery by system, accuracy trend, forgetting curve, confidence calibration, exam readiness with an exam-day projection, and weakest topics, each with a **Fix it** button.
+- **Daily reminder** (**Account › Study settings**): one notification a day, at the time you choose, with the single most useful thing: your streak ending tonight, an exam milestone (60, 30, 14, 7, 3 and 1 days), the weekly challenge's last day, mistakes due, or today's plan. There's no reminder if you studied in the last two hours or have already met today's goals. On iPhone, add Lightbox to your Home Screen first.
+- **Analytics** (`/analytics`): your activity heatmap, mastery by system, accuracy trend, forgetting curve, confidence calibration, exam readiness with an exam-day projection, and weakest topics, each with a **Fix it** button. Each readiness part has a button that says what raises it and by about how much, with your accuracy per system, your TOACS score and one line on where you lost marks this week. With an exam date, **Your run-up to the exam** shows the phases and this week's new cards per system.
+- **Mastery:** one number per topic, from everything you do: card recall and ratings, question answers, TOACS grades, Fix-it checks, self-tests and weak marks. It starts from how sure you said you were, recent work counts more (evidence halves in weight every 30 days), and a weak topic leaves the list once you do well on it. Topic notes, the weak-topic list, Analytics, the high-yield sheet, the plan and the tutor all use the same number. In a note's **Quick check** or **Self-test**, tap **Knew it** or **Didn't** after you reveal a point: it counts too.
 
 ## The AI tutor
 
 **Tutor** (`/tutor`) answers questions using only Lightbox facts. AI also appears as **Explain** on fact pages, **Why B, not C?** after a wrong MCQ, study aids in topic notes, the TOACS coach and **Generate MCQs** in topic notes.
 
 - **Grounded:** answers cite the fact IDs they used. Open them and check. If Lightbox doesn't cover something, the tutor says so instead of guessing.
-- **Grounding badge:** each answer shows whether it stood on cited facts, said the notes don't cover it, or neither. Treat the last kind with extra care.
+- **Grounding badge:** each answer shows whether it stood on cited facts, said the notes don't cover it, or neither. It only says **Grounded** when every fact ID it cites is real and was given to it. Beside the badge, Lightbox points out sentences that cite no fact and numbers that appear in none of the facts: check those before you rely on them.
+- **Knows where you are:** the tutor is told your days to the exam, your daily minutes, your weak topics and what's due, so it pitches the answer to you. It only reads the facts that match your question and the last answer.
+- **Reshape an answer:** under the latest answer, **Simpler**, **Deeper** and **As a table** ask again from the same facts.
+- **Save to my notes:** the notebook icon under an answer adds it to your note on the chat's topic (or on the first fact it cited), labelled "AI tutor (not verified)" with the date.
 - **Next steps:** under the latest tutor answer, tap a follow-up question, **Quiz me** on the facts it cited, or **Learn these cards** to add their verified flashcards to your reviews.
-- **Thumbs up or down:** tell the admins which answers helped. They review the votes.
+- **Thumbs up or down:** tell the admins which answers helped. After a thumbs-down, one tap says why (wrong, unclear, not in the notes, too long). A shared answer (an explanation, a study aid or a "Why B, not C?") that the class marks down twice more than up is made again for the next reader.
+- **Viva mode** (**Viva me** in a topic note, or `/tutor/viva?topic=…`): five oral-exam questions from the topic's cards. Answer as you would in the room, reveal the card or ask the AI examiner to mark it, then give yourself the grade. What you miss becomes a weak spot, and **Learn these cards** adds them to your reviews. It works without AI too.
+- **Leech help:** a card you keep forgetting shows an **AI memory hook** when the class already has an explanation for its fact.
 - **Not verified:** AI text is always labelled as AI. Treat it as a study partner's explanation, not as verified content.
 - **Waiting:** the first words can take a minute. The panel counts the seconds and says if you're queued behind other requests, or waiting for a classmate who just asked the same thing. If the tutor never answered a question, tap **Answer this**. An answer that was cut short says so, and **Ask again** gets a fresh one.
-- **Daily limit:** each person has a daily limit, and repeated questions are answered from a cache. A request you close before the first word doesn't count.
+- **Daily limit:** each person has a daily limit, and repeated questions are answered from a cache. A request you close before the first word doesn't count. A busy gateway is tried once more before you see an error.
+- **TOACS coach:** works on every station. Stations without Lightbox facts are marked against the caption.
 - **Practice MCQs:** generated MCQs only reach **Practice › AI MCQs** (`/practice/ai`) after an admin has reviewed them.
 
 ## Class
@@ -224,7 +233,9 @@ The timer pill sits in the bottom corner of every page.
 
 - Discuss facts, MCQs and disputed items in comment threads, and upvote good explanations.
 - Vote in class polls on disputed keys.
-- See the leaderboard.
+- See the leaderboard. Points reward learning: a card you remember (Again earns nothing), a question you get right, a mistake you clear, a day you meet your card goal, your weekly challenge score, upvotes on your explanations and your streak. Wrong answers never cost or earn points. **Hide me from the board** takes you off the board everyone else sees; you still see your own place.
+- **Class traps:** once enough classmates have answered, today's plan can include up to five of the questions the class misses most that you haven't answered or last got wrong.
+- **Admins can see your progress:** the admin **Radar** shows each student's readiness, days to the exam, cards due, last study day and streak, and flags anyone who hasn't signed in, has been quiet for three days or is behind pace, so they can send a nudge.
 - **Weekly challenge:** every Monday, everyone gets the same 15 keyed past-paper questions, one minute each. You get one attempt, and the 15-minute clock keeps running if you leave the page, so do it in one sitting. The week's board ranks everyone who finished by score, then by speed.
 - **Where the class slips:** the questions the class gets wrong most, with the most popular wrong answer, and the topics where people most often forget cards or answer wrong, over the last 30 days. It's anonymous: no names, and nothing appears until at least 3 people have answered.
 

@@ -2,12 +2,26 @@
 import App from '../../layouts/App.astro';
 import Icon from '../../components/Icon.astro';
 import Status from '../../components/Status.astro';
-import { LABELS } from '../../lib/data';
-import { highYield } from '../../server/highyield';
+import { LABELS, SYSTEMS, systemOrder } from '../../lib/data';
+import { highYield, type SheetMode } from '../../server/highyield';
 import { dayKey } from '../../lib/time';
 
 const user = Astro.locals.user!;
-const { topics, facts } = highYield(user.id);
+// ?system=<key> narrows to one system; ?mode=page fits one printed page; ?mode=tonight is the night-before sheet.
+const p = Astro.url.searchParams;
+const system = systemOrder.includes(p.get('system') ?? '') ? p.get('system')! : undefined;
+const mode: SheetMode = p.get('mode') === 'page' || p.get('mode') === 'tonight' ? (p.get('mode') as SheetMode) : 'full';
+const { topics, facts } = highYield(user.id, { system, mode });
+const all = highYield(user.id);
+const systemsHere = systemOrder.filter(
+  (s) => all.facts.some((x) => x.fact.system === s) || all.topics.some((t) => t.href.startsWith(`/study/${s}/`)),
+);
+const q = (o: { system?: string; mode?: string }) => {
+  const u = new URLSearchParams();
+  if (o.system) u.set('system', o.system);
+  if (o.mode && o.mode !== 'full') u.set('mode', o.mode);
+  return `/library/high-yield${u.size ? `?${u}` : ''}`;
+};
 const sources = [...new Set(facts.flatMap((f) => f.fact.sources))].sort();
 const printedAt = dayKey();
 const empty = !topics.length && !facts.length;
@@ -22,6 +36,30 @@ const empty = !topics.length && !facts.length;
         as PDF" as the printer to keep a copy.
       </p>
     </div>
+    {(systemsHere.length > 0 || !empty) && (
+      <nav class="flex w-full flex-wrap gap-2" aria-label="Sheet options">
+        <a href={q({ mode })} class="chip" aria-current={!system ? 'page' : undefined}>
+          All systems
+        </a>
+        {systemsHere.map((s) => (
+          <a href={q({ system: s, mode })} class="chip" aria-current={system === s ? 'page' : undefined}>
+            {SYSTEMS[s].label}
+          </a>
+        ))}
+        <span class="mx-1 h-6 w-px bg-line" aria-hidden="true"></span>
+        {(
+          [
+            ['full', 'Full'],
+            ['page', 'One page'],
+            ['tonight', 'Tonight'],
+          ] as const
+        ).map(([m, label]) => (
+          <a href={q({ system, mode: m })} class="chip" aria-current={mode === m ? 'page' : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+    )}
     {!empty && (
       <button type="button" class="btn btn-primary shrink-0" data-print>
         <Icon name="Printer" size={16} />
@@ -175,6 +213,10 @@ const empty = !topics.length && !facts.length;
 </script>
 
 <style>
+  .chip[aria-current='page'] {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
   .bar {
     display: flex;
     align-items: center;

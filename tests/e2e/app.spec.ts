@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
+// Counts come from the content export, not the tests.
+const stats = JSON.parse(readFileSync('src/data/stats.json', 'utf8')) as {
+  facts: number;
+  unchecked: number;
+  anki: number;
+};
 
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -15,7 +22,7 @@ test('search palette finds a topic and opens it', async ({ page, isMobile }) => 
   await page.goto('/');
   if (isMobile) await page.getByRole('button', { name: /Search/ }).click();
   else await page.keyboard.press('Control+k');
-  const input = page.getByPlaceholder(/Search 463 facts/);
+  const input = page.getByPlaceholder(new RegExp(`Search ${stats.facts} facts`));
   await input.fill('tracheal diverticulum');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/study\/chest\/tracheal-diverticulum/);
@@ -24,8 +31,8 @@ test('search palette finds a topic and opens it', async ({ page, isMobile }) => 
 
 test('fact explorer filters by status', async ({ page }) => {
   await page.goto('/facts?label=unchecked');
-  await expect(page.getByText(/Showing \d+ of 463 facts/)).toBeVisible();
-  await expect(page.getByText('Showing 42 of 463 facts')).toBeVisible();
+  await expect(page.getByText(new RegExp(`Showing \\d+ of ${stats.facts} facts`))).toBeVisible();
+  await expect(page.getByText(`Showing ${stats.unchecked} of ${stats.facts} facts`)).toBeVisible();
   await noHorizontalScroll(page);
 });
 

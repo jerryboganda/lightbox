@@ -170,6 +170,10 @@ export function parseBuild(b: any): Build | string {
       papers: strs(f.papers, Object.keys(PAPERS)),
       systems: strs(f.systems, Object.keys(SYSTEMS)),
       topics: strs(f.topics, [...topicBySlug.keys()]),
+      qids: strs(
+        f.qids,
+        pool.map((p) => p.qid),
+      ).slice(0, 40),
       status: strs(
         f.status,
         STATUSES.map(([s]) => s),

@@ -1037,3 +1037,32 @@ dialog.ai-dialog::backdrop {
   min-height: 1.75rem;
   cursor: pointer;
 }
+
+/* "As a table": a Markdown table the student asked for. Scrolls sideways on a phone instead of squeezing. */
+.ai-table-wrap {
+  overflow-x: auto;
+}
+.ai-table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  min-width: 100%;
+}
+.ai-table th,
+.ai-table td {
+  border: 1px solid var(--line);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.ai-table th {
+  background: var(--sunk);
+  font-weight: 500;
+}
+
+/* After a thumbs-down: why? (one tap, optional) */
+.ai-why {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-right: 0.4rem;
+}

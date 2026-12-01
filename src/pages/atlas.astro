@@ -4,7 +4,9 @@ import type { ImageMetadata } from 'astro';
 import App from '../layouts/App.astro';
 import Icon from '../components/Icon.astro';
 import MarkToggle from '../components/MarkToggle.astro';
-import { images, shortFile } from '../lib/data';
+import { facts, images, shortFile, topicBySlug } from '../lib/data';
+import { sourceHref } from '../lib/sources';
+import { factTopics } from '../server/analytics';
 
 const mods = import.meta.glob<{ default: ImageMetadata }>('/src/assets/atlas/*', { eager: true });
 const byName = new Map(Object.entries(mods).map(([p, m]) => [p.split('/').pop()!, m.default]));
@@ -31,6 +33,14 @@ const items = await Promise.all(
         th: src.height,
         title: lines[0] || 'No source caption',
         group: shortFile(im.sourceFile).replace(/^WhatsApp Image .*/, 'WhatsApp images'),
+        // Where the image sits in Lightbox: its source page, the facts from that page and their topic.
+        src: im.page ? sourceHref(im.sourceFile, im.page) : null,
+        facts: facts.filter((f) => f.file === im.sourceFile && f.unit === im.page).map((f) => f.id),
+        topic: (() => {
+          const f = facts.find((x) => x.file === im.sourceFile && x.unit === im.page && factTopics.get(x.id)?.length);
+          const t = f && topicBySlug.get(factTopics.get(f.id)![0]);
+          return t ? { href: `/study/${t.system}/${t.slug}`, title: t.title } : null;
+        })(),
       };
     }),
 );
@@ -95,6 +105,15 @@ const groups = [...new Set(items.map((i) => i.group))];
         <span class="cell-mark">
           <MarkToggle type="image" id={im.file} compact label="Bookmark image" />
         </span>
+        {(im.src || im.facts.length > 0 || im.topic) && (
+          <p class="cell-links">
+            {im.src && <a href={im.src}>Source page</a>}
+            {im.facts.length > 0 && (
+              <a href={`/facts/${im.facts[0]}`}>{im.facts.length === 1 ? 'Its fact' : `${im.facts.length} facts`}</a>
+            )}
+            {im.topic && <a href={im.topic.href}>{im.topic.title}</a>}
+          </p>
+        )}
       </div>
     ))}
   </div>
@@ -220,6 +239,19 @@ const groups = [...new Set(items.map((i) => i.group))];
   .masonry {
     columns: 4 15rem;
     column-gap: 1rem;
+  }
+  .cell-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0.35rem 0.15rem 0;
+    font-size: 0.75rem;
+  }
+  .cell-links a {
+    color: var(--muted);
+  }
+  .cell-links a:hover {
+    color: var(--accent);
   }
   .masonry .cell {
     position: relative;

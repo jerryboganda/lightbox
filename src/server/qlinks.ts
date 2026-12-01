@@ -1,7 +1,7 @@
 // Question-to-fact links: the one or two facts on a question's page that it is actually about, found by the words
 // they share with the stem, the keyed option and the paper's answer line. With no clear match, the whole page.
 // Weak topics, Fix-it, recall feedback and the AI all use these links instead of blaming every fact on the page.
-import { facts, mcqById, type Fact } from '../lib/data';
+import { facts, mcqById, mcqs, type Fact } from '../lib/data';
 import { pageKey } from '../lib/page-key';
 import { ABBR, spellVariants } from '../lib/synonyms';
 
@@ -55,3 +55,18 @@ function link(qid: string): Fact[] {
 const cache = new Map<string, Fact[]>();
 /** The facts a question is about, best first. Never empty for a question whose page has facts. */
 export const questionFacts = (qid: string) => cache.get(qid) ?? cache.set(qid, link(qid)).get(qid)!;
+
+/** Past-paper questions about a fact (from the links above), built on first use. */
+let byFact: Map<string, string[]> | undefined;
+export const questionsOn = (factId: string) => {
+  byFact ??= (() => {
+    const m = new Map<string, string[]>();
+    for (const q of mcqs) for (const f of questionFacts(q.qid)) m.set(f.id, [...(m.get(f.id) ?? []), q.qid]);
+    return m;
+  })();
+  return byFact.get(factId) ?? [];
+};
+
+/** Facts some past-paper question is about (built on first use): the high-yield ones. */
+let asked: Set<string> | undefined;
+export const askedFacts = () => (asked ??= new Set(mcqs.flatMap((m) => questionFacts(m.qid).map((f) => f.id))));

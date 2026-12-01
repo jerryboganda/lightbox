@@ -92,11 +92,19 @@ test.beforeAll(async () => {
               fact_ids: [id],
             })),
           })
-        : sys.includes('disputed exam item')
-          ? '**Side 1:** The printed key, supported by the key line.\n**Side 2:** The blind answer, supported by the note.\n**Why it is unresolved:** The stem lacks detail.\n**For the exam:** Learn both positions.'
-          : last.includes('Explain fact')
-            ? `**Why it matters:** A classic silhouette sign [${ids[0]}].\n**How it is examined:** Usually as a radiograph MCQ.\n**Memory hook:** Middle lobe hugs the heart.\n**Related:** [${ids[1]}] [${ids[2]}]`
-            : `Here is what your notes say:\n\n- **First point** from the notes [${ids[0]}]\n- Second point [${ids[1]}]\n\nOpen the cited facts before you rely on this.`;
+        : sys.includes('viva examiner')
+          ? `**Mark:** Partly
+**Model answer:** As the card says [${ids[0]}].
+**Missing:** The second sign.`
+          : last.includes('Put that answer in a table')
+            ? `| Sign | What it means |
+|---|---|
+| Silhouette | Loss of a border [${ids[0]}] |`
+            : sys.includes('disputed exam item')
+              ? '**Side 1:** The printed key, supported by the key line.\n**Side 2:** The blind answer, supported by the note.\n**Why it is unresolved:** The stem lacks detail.\n**For the exam:** Learn both positions.'
+              : last.includes('Explain fact')
+                ? `**Why it matters:** A classic silhouette sign [${ids[0]}].\n**How it is examined:** Usually as a radiograph MCQ.\n**Memory hook:** Middle lobe hugs the heart.\n**Related:** [${ids[1]}] [${ids[2]}]`
+                : `Here is what your notes say:\n\n- **First point** from the notes [${ids[0]}]\n- Second point [${ids[1]}]\n\nOpen the cited facts before you rely on this.`;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const p of text.match(/[\s\S]{1,6}/g)!) {
         if (res.destroyed) return;
@@ -272,6 +280,33 @@ test.describe('with a mock gateway', () => {
     await scope.getByRole('button', { name: 'Confirm: delete chat Lobe collapse signs' }).click();
     await expect(page).toHaveURL(/\/tutor$/);
     expect((await page.request.get(`/api/ai/chats/${chatId}`)).status()).toBe(404);
+  });
+
+  test('an answer can be reshaped as a table, saved to notes and marked down with a reason', async ({ page }) => {
+    await page.goto('/tutor?topic=lobe-collapse-silhouette-signs');
+    await hydrated(page, 'TutorChat');
+    await page.getByLabel('Ask the tutor').fill('What does the silhouette sign mean?');
+    await page.getByRole('button', { name: 'Send question' }).click();
+    const last = () => page.locator('.tc-msg.is-ai').last();
+    await expect(last().locator('.tc-foot')).toBeVisible();
+    await page.getByRole('button', { name: 'As a table' }).click();
+    await expect(last().getByRole('table')).toBeVisible();
+    await expect(last().getByRole('columnheader', { name: 'Sign' })).toBeVisible();
+    await expect(last().locator('.tc-foot')).toBeVisible();
+    await last().getByRole('button', { name: 'Save to my notes' }).click();
+    await expect(page.getByText('Saved to your notes on this topic, labelled as AI')).toBeVisible();
+    await last().getByRole('button', { name: 'Not helpful' }).click();
+    await last().getByRole('button', { name: 'Wrong' }).click();
+    await expect(last().getByText('Thanks, noted.')).toBeVisible();
+  });
+
+  test('the viva examiner marks an answer and suggests a grade', async ({ page }) => {
+    await page.goto('/tutor/viva?topic=lobe-collapse-silhouette-signs');
+    await hydrated(page, 'VivaPlayer');
+    await page.getByLabel('Your answer, as you would say it').fill('The border is lost');
+    await page.getByRole('button', { name: 'Ask the examiner to mark it' }).click();
+    await expect(page.getByText('The second sign.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Partly (the examiner suggests this)' })).toBeVisible();
   });
 
   test('a topic chat carries its context; stop keeps the partial answer', async ({ page }) => {

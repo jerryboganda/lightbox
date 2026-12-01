@@ -8,6 +8,7 @@ import AiUsage from './_AiUsage.astro';
 import AiQuality from './_AiQuality.astro';
 import Health from './_Health.astro';
 import Gaps from './_Gaps.astro';
+import Radar from './_Radar.astro';
 import AdminUsers from '../../components/islands/admin/Users';
 import AdminReports from '../../components/islands/admin/Reports';
 import AdminComments from '../../components/islands/admin/Comments';
@@ -42,6 +43,7 @@ const p = Astro.url.searchParams;
 const TABS = [
   ['overview', 'Overview', 'LayoutDashboard'],
   ['users', 'Users', 'UsersRound'],
+  ['radar', 'Radar', 'Radar'],
   ['moderation', 'Moderation', 'ShieldAlert'],
   ['polls', 'Polls', 'ChartBarBig'],
   ['ai', 'AI review', 'Sparkles'],
@@ -58,6 +60,7 @@ const t = now();
 const BLURB: Record<string, string> = {
   overview: 'How the class is doing, and what is waiting for you.',
   users: 'Issue accounts, reset passwords, change roles and see who is studying.',
+  radar: 'Every student’s readiness, backlog and last study day, with who needs a nudge.',
   moderation: 'Act on reports against the content, and keep discussions useful and kind.',
   polls: 'Ask the class a question and watch the answers come in.',
   ai: 'Check AI-drafted questions against their facts before anyone practises them.',
@@ -338,6 +341,7 @@ const aiItems = tab === 'ai' ? listAiMcqs(aiStatus, CAP.ai) : [];
     {tab === 'announcements' && <Announcements />}
     {tab === 'audit' && <Audit params={p} />}
     {tab === 'gaps' && <Gaps />}
+    {tab === 'radar' && <Radar />}
     {tab === 'health' && <Health />}
   </div>
 </App>

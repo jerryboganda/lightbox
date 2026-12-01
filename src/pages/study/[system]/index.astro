@@ -4,6 +4,8 @@ import Icon from '../../../components/Icon.astro';
 import ExportMenu from '../../../components/islands/ExportMenu';
 import { factById, topics, SYSTEMS } from '../../../lib/data';
 import { scopeInfo } from '../../../server/exports';
+import { topicMastery } from '../../../server/learner';
+import { db } from '../../../server/db';
 
 const { system } = Astro.params;
 const meta = SYSTEMS[system!];
@@ -17,6 +19,14 @@ const list = topics
   })
   .sort((a, b) => a.t.title.localeCompare(b.t.title));
 const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
+// What this student has read and how well they know each topic (the learner model).
+const uid = Astro.locals.user!.id;
+const read = new Set(
+  (db.prepare("SELECT ref FROM visits WHERE user_id = ? AND kind = 'topic'").all(uid) as { ref: string }[]).map(
+    (r) => r.ref,
+  ),
+);
+const tm = topicMastery(uid);
 ---
 
 <App title={meta.label} crumbs={[{ label: 'Study', href: '/study' }]}>
@@ -35,6 +45,10 @@ const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
     </div>
     <div class="flex shrink-0 flex-wrap gap-2 max-sm:pl-16">
       {deck && <ExportMenu client:idle scopes={[deck]} trigger="Anki deck" />}
+      <a href={`/study/${system}/sheets`} class="btn btn-sm">
+        <Icon name="ListChecks" size={15} />
+        Rapid review
+      </a>
       <a href={`/study/${system}/print`} class="btn btn-sm">
         <Icon name="Printer" size={15} />
         Print all
@@ -74,6 +88,10 @@ const deck = scopeInfo(Astro.locals.user!.id, `system:${system}`);
               ))}
             </span>
             <span class="num ml-auto text-xs text-faint">
+              {read.has(`/study/${system}/${t.slug}`) && <span class="text-ok">Read · </span>}
+              {(tm.get(t.slug)?.evidence ?? 0) > 0 && (
+                <span class="text-muted">{Math.round(tm.get(t.slug)!.mastery * 100)}% mastery · </span>
+              )}
               {n} facts{open > 0 && <span class="text-signal"> · {open} open</span>}
             </span>
           </div>

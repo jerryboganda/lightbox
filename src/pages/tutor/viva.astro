@@ -1,0 +1,30 @@
+---
+import App from '../../layouts/App.astro';
+import VivaPlayer from '../../components/islands/VivaPlayer';
+import { aiEnabled } from '../../server/ai';
+import { topicBySlug } from '../../lib/data';
+
+// Viva mode for one topic: /tutor/viva?topic=<slug>.
+const t = topicBySlug.get(Astro.url.searchParams.get('topic') ?? '');
+if (!t) return Astro.redirect('/study');
+const href = `/study/${t.system}/${t.slug}`;
+---
+
+<App
+  title={`Viva: ${t.title}`}
+  crumbs={[
+    { label: 'Tutor', href: '/tutor' },
+    { label: t.title, href },
+  ]}
+>
+  <header class="reveal">
+    <h1 class="text-2xl font-medium">Viva: {t.title}</h1>
+    <p class="mt-1 max-w-2xl text-muted">
+      Five oral-exam questions from this topic's cards. Answer as you would in the room, then reveal the card
+      {aiEnabled() ? ' or ask the AI examiner to mark it' : ''}. You give the grade; what you miss becomes a weak spot.
+    </p>
+  </header>
+  <div class="mt-6 max-w-2xl">
+    <VivaPlayer client:load slug={t.slug} title={t.title} href={href} ai={aiEnabled()} />
+  </div>
+</App>

@@ -212,7 +212,7 @@ function reportable(s: Sel): ReportTarget | null {
 
 // Open the Ctrl K palette with the selection typed in.
 function searchFor(q: string) {
-  Object.assign(window as any, { lbPaletteWanted: true, lbPaletteQuery: q });
+  Object.assign(window, { lbPaletteWanted: true, lbPaletteQuery: q });
   window.dispatchEvent(new CustomEvent('lb:palette', { detail: { q } }));
 }
 

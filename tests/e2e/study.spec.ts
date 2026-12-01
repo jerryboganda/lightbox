@@ -95,6 +95,7 @@ test('topic reader offers compare, save as PDF and focus mode', async ({ page, i
       (window as any).printed++;
     };
   });
+  await page.locator('summary', { hasText: 'More' }).click();
   await page.getByRole('button', { name: 'Save as PDF' }).click();
   expect(await page.evaluate(() => (window as any).printed)).toBe(1);
   await page.emulateMedia({ media: 'print' });
@@ -108,6 +109,9 @@ test('topic reader offers compare, save as PDF and focus mode', async ({ page, i
     await expect(page.locator('.side')).toBeHidden();
     await page.getByRole('button', { name: 'Focus mode' }).click();
   }
+  // Clicking elsewhere closed the More menu; open it again for Compare.
+  if (!(await page.locator('[data-more]').evaluate((d) => (d as HTMLDetailsElement).open)))
+    await page.locator('summary', { hasText: 'More' }).click();
   await page.getByRole('link', { name: 'Compare', exact: true }).click();
   await expect(page).toHaveURL(/\/study\/compare\?t=bremsstrahlung$/);
 });

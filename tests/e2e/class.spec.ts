@@ -219,7 +219,7 @@ test('the class hub shows the board, switches period and fits the screen', async
   await expect(board.locator('[data-pane="all"]')).toBeVisible();
   await expect(board.locator('[data-pane="week"]')).toBeHidden();
   await board.getByText('How points work').click();
-  await expect(board.getByText(/Card review/)).toBeVisible();
+  await expect(board.getByText(/Card remembered/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open polls' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent discussion' })).toBeVisible();
   await noHorizontalScroll(page);

@@ -17,6 +17,8 @@ export interface Filters {
   systems: string[];
   /** Topic slugs; empty means any. */
   topics?: string[];
+  /** Exact questions (class traps); empty means any. */
+  qids?: string[];
   status: Status[];
   history: History;
 }
@@ -87,6 +89,7 @@ export function matcher(f: Filters, mine: Mine) {
     (!f.papers.length || f.papers.includes(p.paper)) &&
     (!f.systems.length || f.systems.includes(p.system)) &&
     (!f.topics?.length || f.topics.some((t) => p.topics.includes(t))) &&
+    (!f.qids?.length || f.qids.includes(p.qid)) &&
     (!f.status.length || f.status.some((s) => STATUS_TEST[s](p))) &&
     (f.history === 'any' ||
       (f.history === 'unanswered' && !answered.has(p.qid)) ||

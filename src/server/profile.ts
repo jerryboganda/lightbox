@@ -18,6 +18,8 @@ export interface Prefs {
   freezeUsed?: string[];
   freezeEarned?: number;
   display?: Display;
+  /** Left off the class leaderboard for everyone else. */
+  hideOnBoard?: boolean;
 }
 /** Reading settings that follow the account; `at` is when they were last changed. */
 export interface Display {

@@ -1,6 +1,7 @@
 ---
 import Icon from '../../components/Icon.astro';
 import { aiQuality } from '../../server/admin';
+import Prewarm from '../../components/islands/admin/Prewarm';
 
 // How each AI feature is doing: volume, cache, failures, speed, grounding and what students voted.
 const q = aiQuality();
@@ -91,7 +92,10 @@ const secs = (ms: number) => (ms ? `${(ms / 1000).toFixed(1)} s` : '–');
   {q.disliked.length > 0 && (
     <div class="border-t border-line px-5 py-4">
       <h4 class="text-xs font-medium uppercase tracking-wide text-faint">Shared answers students marked down</h4>
-      <p class="mt-0.5 text-xs text-muted">Open each and press regenerate to replace it for everyone.</p>
+      <p class="mt-0.5 text-xs text-muted">
+        An answer at two more down votes than up is made again on its next open. Open one and press regenerate to
+        replace it sooner.
+      </p>
       <ul class="mt-2 space-y-1.5 text-sm">
         {q.disliked.map((d) => (
           <li class="flex items-baseline gap-2">
@@ -102,11 +106,21 @@ const secs = (ms: number) => (ms ? `${(ms / 1000).toFixed(1)} s` : '–');
             <a href={d.href} class="min-w-0 truncate hover:text-accent">
               {d.label}
             </a>
+            {d.reasons && <span class="shrink-0 text-xs text-muted">{d.reasons}</span>}
           </li>
         ))}
       </ul>
     </div>
   )}
+</section>
+
+<section class="panel mt-4 p-5" aria-labelledby="prewarm-h">
+  <h3 id="prewarm-h" class="text-sm font-medium">
+    Pre-generate shared answers
+  </h3>
+  <div class="mt-2">
+    <Prewarm client:visible />
+  </div>
 </section>
 
 <style>

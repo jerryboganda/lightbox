@@ -43,7 +43,7 @@ The **Users** list has these actions on each row:
 
 | Action | What happens |
 |---|---|
-| **Reset password** | Issues a new temporary password. It also signs the person out everywhere and makes them choose a new password again. |
+| **Reset password** | Issues a new temporary password. It also signs the person out everywhere and makes them choose a new password again. Under **Awaiting first sign-in**, **Re-issue these passwords** does it for everyone listed at once and shows all the logins together, ready to print or send. |
 | **Disable / Enable** | Disabling signs the person out at once and blocks sign-in. Their collections stop appearing as class collections. Their data stays, so enabling them again restores everything. |
 | **Make admin / Make member** | Lightbox always keeps at least one active admin. |
 
@@ -53,7 +53,11 @@ The very first admin is created from the `ADMIN_USERNAME`, `ADMIN_DISPLAY_NAME` 
 
 ## Announcements
 
-**Admin › Announcement** posts a short message, up to 600 characters, to everyone's Home dashboard. Hide it when it's no longer needed.
+**Admin › Announcement** posts a short message, up to 600 characters, to everyone's Home dashboard. **Show for** lets it expire by itself after a day, three days, a week or two weeks; otherwise hide it when it's no longer needed.
+
+## Class radar
+
+**Admin › Radar** lists every student, flagged ones first: readiness, days to the exam, cards due, last study day and streak. Flags mark anyone who **never signed in**, has been **silent 3+ days** or is **behind pace**. **Nudge** sends that student one in-app notification saying what would help most (sign in, the cards waiting, or a short session today). Nudges are written to the audit log.
 
 ## Moderation
 
@@ -65,7 +69,7 @@ Classmates can comment on facts, topics, MCQs, images and disputed items. They c
   - **Kind:** wrong, source, typo, unclear, duplicate, offensive or other.
   - **Details:** an optional quote and the page it came from.
 
-  Work through the queue and set each report to **accepted**, **rejected** or **fixed**, with a short resolution note.
+  Work through the queue and set each report to **accepted**, **rejected** or **fixed**, with a short resolution note. When several people reported the same item, **Mark all N on this item fixed** answers them all with one note.
 - **Rate limits:** comments, reports and AI requests are rate-limited per person, which stops a stuck key or a bad day from flooding the class.
 
 ## Class polls
@@ -107,9 +111,15 @@ Generated MCQs go into the approval queue on **Admin › AI review** as **pendin
 To work faster:
 
 - **Review several at once:** tick questions (or **Choose all**), then **Approve chosen** or **Reject chosen** with one reason.
+- **Riskiest first:** pending questions are sorted by a second-pass check, and a **Check:** badge says what to look at (a missing, unchecked or disputed fact, an explanation that cites none of its facts, empty or repeated options, a thin explanation).
+- **Keyboard:** focus a question and press **J** or **K** to move, **A** to approve, **R** to write a rejection reason.
 - **Fill thin topics with AI questions:** pick topics (or **Pick the thinnest**), choose how many per topic, and **Generate**. Lightbox writes each topic's questions from its verified facts only, drops near-duplicates of questions already in the bank, and sends the rest to the queue. A daily cap or a missing key stops the run.
 
 **AI quality** on the same tab shows each AI feature's volume over recent days: answers, how many were shared from the cache, failures, average time, and grounding. **Grounded** means every citation is a fact the AI was given. **Unsourced** answers cited nothing and are worth spot-checking. It also shows the students' thumbs up and down. Only the counts are logged, never the answer text.
+
+**Shared answers students marked down** lists explanations, study aids and mistake explanations with more down votes than up, with the reasons students gave (wrong, unclear, not in the notes, too long). One that reaches two more down votes than up on its current version is dropped and made again on its next open; votes on the old version don't count against the new one. Open an item and press regenerate to replace it sooner.
+
+**Pre-generate shared answers** makes topic aids, fact explanations and mistake explanations ahead of time, so students open them at once. Pick the kinds, a limit (up to 2000 per run) and whether to start now; otherwise the run waits for 1 to 6 am Pakistan time. It makes one answer at a time (leaving the other AI slot for students), skips answers that already exist, so a stopped run resumes, and uses no one's daily requests. Its tokens show in AI usage under your name. **Stop after this one** ends a run.
 
 Approvals and rejections are written to the audit log. If the gateway is down or the key is missing, the AI features say "AI unavailable" and the rest of Lightbox works as normal.
 

@@ -1,7 +1,7 @@
 // Lightbox service worker: hashed assets cache-first, pages network-first with an offline fallback.
 // Only /api/data/* and /api/search-index are cached; every other API (exports, AI, notifications, comments, writes) goes straight to the network.
 // Offline packs (src/scripts/offline.ts) live in PACKS, which survives version bumps; signing out still clears everything.
-const V = 'lb-v5';
+const V = 'lb-v8';
 const STATIC = `${V}-static`,
   PAGES = `${V}-pages`,
   DATA = `${V}-data`,

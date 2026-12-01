@@ -19,7 +19,7 @@ The middleware reads the session cookie, redirects (pages) or answers 401/403 (A
 | Folder | Holds |
 |---|---|
 | `src/lib` | Pure helpers shared by server and browser: `time`, `text`, `safe-path`, `page-key`, `quiz`, `streak`, `grounding`, `synonyms`. `data` and `sources` load content; `sources` is server-only. |
-| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `mistakes`, `planner` (today's plan, kept per day in `plans`), `daily` (goals that follow the plan), `activity` (study time merged from every source), `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. Platform: `db`, `http`, `log`, `ai`, `exports`, `anki`, `gaps`. |
+| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `mistakes`, `planner` (today's plan, kept per day in `plans`), `daily` (goals that follow the plan), `learner` (mastery per topic, weak list, backlog, exam roadmap), `activity` (study time merged from every source), `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. AI: `ai` (gateway, prompts, grounding, shared answers, tutor), `viva`, `prewarm` (pre-generating shared answers), `ai-practice`. Platform: `db`, `http`, `log`, `exports`, `anki`, `gaps`. |
 | `src/pages` | Routes and API routes. |
 | `src/components` | Astro components; React islands in `islands/`. |
 | `src/scripts` | Browser code shared by pages and islands (offline packs, review and answer queues, marks, toasts, motion). |
@@ -41,6 +41,9 @@ SQLite in WAL mode, one connection per process (`src/server/db.ts`). On start, e
 | 7 | `challenges`; `exams.challenge` |
 | 8 | `srs_log.prev` and `srs_log.leeched` (flashcard Back) |
 | 9 | `active_time`, `snoozes`, `plans`; `srs_log.ms`, `goals.auto` |
+| 10 | `ai_feedback.reason` and `ai_feedback.answer` (which version of a shared answer a vote was on) |
+| 11 | `self_tests` |
+| 12 | `announcements.expires_at`; indexes on mistakes, notes, highlights and exam answers |
 
 User data references `users(id)` with `ON DELETE CASCADE`, and belongs in `/api/export/me.json` (`src/server/exports.ts`).
 
@@ -50,6 +53,8 @@ User data references `users(id)` with `ON DELETE CASCADE`, and belongs in `/api/
 - **Study day and streak:** `activeDays` in `src/server/streaks.ts` (reviews, answers, focus sessions of a minute or more). Home saves the freezes it spends (`liveStreak`); other views use `peekStreak`.
 - **Visits:** a page marked `data-visit` reports itself to `/api/visit` once shown, so prefetches never count.
 - **Contested keys:** `isContested` in `src/lib/quiz.ts`.
+- **Mastery and weak topics:** `topicMastery` and `weakFromModel` in `src/server/learner.ts` (`weakOnly` in analytics reads it). Nothing else ranks weak topics.
+- **Study minutes:** `studyMinutes` in `src/server/activity.ts` (cards, answers, reading and focus sessions merged).
 
 ## Browser conventions
 

@@ -203,6 +203,22 @@ function AdminAiQueue({ items: initial, status, now }: AdminAiProps) {
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
               className="panel aicard"
               data-aimcq={m.id}
+              tabIndex={0}
+              aria-keyshortcuts="A R J K"
+              onKeyDown={(e) => {
+                // Review by keyboard: J and K move between questions, A approves, R opens the rejection reason.
+                const t = e.target as HTMLElement;
+                if (/input|textarea|select/i.test(t.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+                const li = e.currentTarget,
+                  k = e.key.toLowerCase();
+                if (k === 'j' || k === 'k') {
+                  e.preventDefault();
+                  ((k === 'j' ? li.nextElementSibling : li.previousElementSibling) as HTMLElement | null)?.focus();
+                } else if (k === 'a' || k === 'r') {
+                  e.preventDefault();
+                  li.querySelector<HTMLButtonElement>(k === 'a' ? '[data-approve]' : '[data-reject]')?.click();
+                }
+              }}
             >
               {m.status === 'pending' ? (
                 <Editor
@@ -233,6 +249,7 @@ function Meta({ m, now, picked }: { m: AiRow; now: number; picked?: { on: boolea
         <Sparkles size={13} aria-hidden="true" />
         AI draft · unverified
       </span>
+
       {m.topic && (
         <a href={m.topic.href} className="text-xs text-muted hover:text-accent">
           {m.topic.title}
@@ -244,6 +261,11 @@ function Meta({ m, now, picked }: { m: AiRow; now: number; picked?: { on: boolea
           {ago(m.createdAt, now)}
         </time>
       </span>
+      {m.status === 'pending' && m.risk.reasons.length > 0 && (
+        <p className="w-full text-xs text-signal" title="Second-pass check: look at these first">
+          Check: {m.risk.reasons.join(', ')}
+        </p>
+      )}
     </header>
   );
 }
@@ -525,6 +547,8 @@ function Editor({
           disabled={busy}
           aria-expanded={rejecting}
           onClick={() => setRejecting(!rejecting)}
+          data-reject
+          title="Reject (R)"
         >
           <X size={15} aria-hidden="true" />
           Reject
@@ -534,6 +558,8 @@ function Editor({
           className="btn btn-sm btn-primary"
           disabled={busy || !d.key}
           onClick={() => decide('approve')}
+          data-approve
+          title="Approve (A)"
         >
           <Check size={15} aria-hidden="true" />
           Approve

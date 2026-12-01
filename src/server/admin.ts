@@ -1,8 +1,11 @@
 import { audit, db, now } from './db';
 import { notify } from './notify';
 import { createUser, resetPassword, validUsername, type Role, type SessionUser } from './auth';
-import { DAY, dayKey, dayStart, sqlDayKey } from '../lib/time';
-import { mcqTopics } from './analytics';
+import { DAY, dayKey, dayStart, daysUntil, sqlDayKey } from '../lib/time';
+import { analytics, getGoals, mcqTopics } from './analytics';
+import { activeDays, freezeStates, peekStreak, STUDY_WINDOW } from './streaks';
+import { freezeState } from '../lib/streak';
+import { pacing } from './pacing';
 import { intId, download } from './http';
 import { itemInfo } from './personal';
 import { text, clip, cleanName } from '../lib/text';
@@ -72,7 +75,10 @@ export const navCounts = () => ({
   moderation: one("SELECT COUNT(*) n FROM reports WHERE status = 'open'"),
   polls: one('SELECT COUNT(*) n FROM polls WHERE closed = 0 AND (closes_at IS NULL OR closes_at > ?)', now()),
   ai: one("SELECT COUNT(*) n FROM ai_mcqs WHERE status = 'pending'"),
-  announcements: one('SELECT COUNT(*) n FROM announcements WHERE active = 1'),
+  announcements: one(
+    'SELECT COUNT(*) n FROM announcements WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?)',
+    now(),
+  ),
 });
 
 // ---- users ----
@@ -188,6 +194,33 @@ export async function bulkAdd(
   return { created, users: listUsers(created.map((c) => byName(c.username))) };
 }
 
+/** Re-issues temporary passwords for several members at once (never the caller), e.g. everyone awaiting first sign-in. */
+export async function resetMany(
+  me: SessionUser,
+  ids: unknown,
+): Promise<Result<{ created: { username: string; name: string; password: string }[] }>> {
+  const want = Array.isArray(ids)
+    ? [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n !== me.id))].slice(0, 200)
+    : [];
+  if (!want.length) return { error: 'Pick the people whose passwords to re-issue.' };
+  const created: { username: string; name: string; password: string }[] = [];
+  for (const id of want) {
+    const t = db.prepare('SELECT id, username, display_name name, disabled FROM users WHERE id = ?').get(id) as
+      Row | undefined;
+    if (!t || t.disabled) continue;
+    created.push({ username: t.username, name: t.name, password: await resetPassword(me.id, t.id) });
+  }
+  audit(
+    me.id,
+    'user.reset-many',
+    created
+      .map((c) => c.username)
+      .join(', ')
+      .slice(0, 300),
+  );
+  return { created };
+}
+
 export async function userAction(
   me: SessionUser,
   id: number,
@@ -233,7 +266,7 @@ export const announcementCount = () => (db.prepare('SELECT COUNT(*) n FROM annou
 export const listAnnouncements = () => ({
   active: db
     .prepare(
-      'SELECT a.id, a.body, a.created_at createdAt, u.username FROM announcements a LEFT JOIN users u ON u.id = a.created_by WHERE a.active = 1 ORDER BY a.created_at DESC',
+      'SELECT a.id, a.body, a.created_at createdAt, a.expires_at expiresAt, u.username FROM announcements a LEFT JOIN users u ON u.id = a.created_by WHERE a.active = 1 ORDER BY a.created_at DESC',
     )
     .all() as Row[],
   past: db
@@ -243,12 +276,30 @@ export const listAnnouncements = () => ({
     .all() as Row[],
 });
 
-export function announce(actorId: number, body: unknown, everyone: unknown): Result<{ id: number }> {
+/** Announcements on dashboards now: active and not past their expiry. */
+export const activeAnnouncements = (limit = 2) =>
+  db
+    .prepare(
+      'SELECT body, created_at FROM announcements WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT ?',
+    )
+    .all(now(), limit) as { body: string; created_at: number }[];
+
+/** expiresDays: 1-60 days on dashboards, or none (until taken down). */
+export function announce(
+  actorId: number,
+  body: unknown,
+  everyone: unknown,
+  expiresDays?: unknown,
+): Result<{ id: number }> {
   const b = text(body, 600);
   if (!b) return { error: 'Write the announcement (up to 600 characters).' };
+  const days = expiresDays === undefined || expiresDays === null || expiresDays === '' ? null : Number(expiresDays);
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > 60))
+    return { error: 'An announcement can expire after 1 to 60 days.' };
   const id = Number(
-    db.prepare('INSERT INTO announcements (body, created_by, created_at) VALUES (?, ?, ?)').run(b, actorId, now())
-      .lastInsertRowid,
+    db
+      .prepare('INSERT INTO announcements (body, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .run(b, actorId, now(), days === null ? null : now() + days * DAY).lastInsertRowid,
   );
   audit(actorId, 'announcement.create', `#${id}${everyone === true ? ' +notify' : ''}`);
   if (everyone === true)
@@ -333,7 +384,7 @@ export function context(type: string, id: string, comments?: Map<string, Comment
           href: mcqById.has(id) ? '/review#mcqs' : '/review',
           label: inner.label,
         }
-      : { type, id, title: `Disputed item ${id}`, sub: 'Review centre', href: '/review' };
+      : { type, id, title: `Disputed item ${id}`, sub: 'Exam traps', href: '/review' };
   }
   const i = ['fact', 'topic', 'mcq', 'image'].includes(type) ? itemInfo(0, type, id) : null;
   return i
@@ -683,6 +734,27 @@ export interface AiRow {
   reviewer: string | null;
   reviewedAt: number | null;
   createdAt: number;
+  /** Second-pass check: what an admin should look at first (higher = riskier). */
+  risk: { score: number; reasons: string[] };
+}
+
+/** Problems a reviewer should check first: unsupported facts, an explanation citing none of them, duplicate or empty
+ *  options, a thin explanation. */
+function aiRisk(m: { options: string[]; key: string; explanation: string; facts: AiFact[] }) {
+  const reasons: string[] = [];
+  let score = 0;
+  const add = (n: number, why: string) => {
+    score += n;
+    reasons.push(why);
+  };
+  if (!m.facts.length || m.facts.some((f) => (f as { missing?: boolean }).missing)) add(3, 'a fact is missing');
+  else if (m.facts.some((f) => f.label === 'unchecked' || f.label === 'disputed'))
+    add(2, 'rests on an unchecked or disputed fact');
+  if (!m.facts.some((f) => m.explanation.includes(f.id))) add(2, 'explanation cites none of its facts');
+  const opts = m.options.map((o) => o.trim().toLowerCase());
+  if (new Set(opts).size < opts.length || opts.some((o) => !o)) add(3, 'empty or repeated options');
+  if (m.explanation.trim().length < 80) add(1, 'thin explanation');
+  return { score, reasons };
 }
 
 export function listAiMcqs(status: unknown, limit = 100): AiRow[] {
@@ -694,34 +766,40 @@ export function listAiMcqs(status: unknown, limit = 100): AiRow[] {
     WHERE m.status = ? ORDER BY ${s === 'pending' ? 'm.created_at' : 'm.reviewed_at DESC, m.created_at DESC'} LIMIT ?`,
     )
     .all(s, limit) as Row[];
-  return rows.map((m) => {
-    const opts = parse<Record<string, string>>(m.options, {}),
-      keys = Object.keys(opts).sort();
-    const t = m.topic_slug ? topicBySlug.get(m.topic_slug) : undefined;
-    return {
-      id: m.id,
-      status: m.status,
-      stem: m.stem,
-      options: keys.map((k) => String(opts[k])),
-      key: m.key,
-      explanation: m.explanation,
-      facts: parse<unknown[]>(m.fact_ids, [])
-        .filter((x): x is string => typeof x === 'string')
-        .slice(0, 12)
-        .map((fid) => {
-          const f = factById.get(fid);
-          return f
-            ? { id: f.id, text: f.fact, label: f.label, sub: `${shortFile(f.file)} p${f.unit}` }
-            : { id: fid, text: 'Not in the current fact set.', label: null, sub: '', missing: true };
-        }),
-      topic: t ? { slug: t.slug, title: t.title, href: `/study/${t.system}/${t.slug}` } : null,
-      creator: m.creator,
-      creatorName: m.creatorName,
-      reviewer: m.reviewer,
-      reviewedAt: m.reviewed_at,
-      createdAt: m.created_at,
-    };
-  });
+  return (
+    rows
+      .map((m) => {
+        const opts = parse<Record<string, string>>(m.options, {}),
+          keys = Object.keys(opts).sort();
+        const t = m.topic_slug ? topicBySlug.get(m.topic_slug) : undefined;
+        return {
+          id: m.id,
+          status: m.status,
+          stem: m.stem,
+          options: keys.map((k) => String(opts[k])),
+          key: m.key,
+          explanation: m.explanation,
+          facts: parse<unknown[]>(m.fact_ids, [])
+            .filter((x): x is string => typeof x === 'string')
+            .slice(0, 12)
+            .map((fid) => {
+              const f = factById.get(fid);
+              return f
+                ? { id: f.id, text: f.fact, label: f.label, sub: `${shortFile(f.file)} p${f.unit}` }
+                : { id: fid, text: 'Not in the current fact set.', label: null, sub: '', missing: true };
+            }),
+          topic: t ? { slug: t.slug, title: t.title, href: `/study/${t.system}/${t.slug}` } : null,
+          creator: m.creator,
+          creatorName: m.creatorName,
+          reviewer: m.reviewer,
+          reviewedAt: m.reviewed_at,
+          createdAt: m.created_at,
+        };
+      })
+      .map((r) => ({ ...r, risk: aiRisk(r) }))
+      // Pending questions come riskiest first, so the ones most likely to need a fix are seen first.
+      .sort((a, b) => (s === 'pending' ? b.risk.score - a.risk.score || a.createdAt - b.createdAt : 0))
+  );
 }
 
 export const aiCounts = () => {
@@ -898,12 +976,20 @@ export type BulkTopic = ReturnType<typeof bulkTopics>[number];
 // ---- AI quality: what each AI feature costs, how often it is grounded, and what students think of it ----
 export const AI_KIND_LABELS: Record<string, string> = {
   tutor: 'Tutor',
+  viva: 'Viva',
   explain: 'Explain a fact',
   mistake: 'Explain my mistake',
   aid: 'Topic study aids',
   coach: 'TOACS coach',
   dispute: 'Dispute summary',
   generate: 'MCQ generator',
+};
+const REASON_LABELS: Record<string, string> = {
+  wrong: 'wrong',
+  unclear: 'unclear',
+  unsourced: 'not in the notes',
+  long: 'too long',
+  other: 'other',
 };
 export function aiQuality(days = 14) {
   const from = now() - days * DAY;
@@ -949,22 +1035,51 @@ export function aiQuality(days = 14) {
   const disliked = (
     db
       .prepare(
-        `SELECT kind, ref, SUM(vote = -1) down, SUM(vote = 1) up FROM ai_feedback WHERE kind IN ('aid', 'explain', 'mistake')
-      GROUP BY kind, ref HAVING down > up ORDER BY down DESC, MAX(created_at) DESC LIMIT 10`,
+        `SELECT kind, ref, SUM(vote = -1) down, SUM(vote = 1) up, GROUP_CONCAT(reason) reasons FROM ai_feedback
+      WHERE kind IN ('aid', 'explain', 'mistake') GROUP BY kind, ref HAVING down > up ORDER BY down DESC, MAX(created_at) DESC LIMIT 10`,
       )
       .all() as Row[]
-  ).flatMap((r) => {
+  ).flatMap((raw) => {
+    // Why students marked it down, most named first: "wrong ×2, unclear".
+    const counts = new Map<string, number>();
+    for (const x of String(raw.reasons ?? '')
+      .split(',')
+      .filter(Boolean))
+      counts.set(x, (counts.get(x) ?? 0) + 1);
+    const reasons = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => (n > 1 ? `${REASON_LABELS[k] ?? k} ×${n}` : (REASON_LABELS[k] ?? k)))
+      .join(', ');
+    const r = raw;
     if (r.kind === 'aid') {
       const [slug, k] = String(r.ref).split(':'),
         t = topicBySlug.get(slug);
       return t
-        ? [{ kind: r.kind, label: `${t.title} · ${k}`, href: `/study/${t.system}/${t.slug}`, down: r.down, up: r.up }]
+        ? [
+            {
+              kind: r.kind,
+              label: `${t.title} · ${k}`,
+              href: `/study/${t.system}/${t.slug}`,
+              down: r.down,
+              up: r.up,
+              reasons,
+            },
+          ]
         : [];
     }
     if (r.kind === 'explain') {
       const f = factById.get(r.ref);
       return f
-        ? [{ kind: r.kind, label: `${f.id} · ${clip(f.fact, 90)}`, href: `/facts/${f.id}`, down: r.down, up: r.up }]
+        ? [
+            {
+              kind: r.kind,
+              label: `${f.id} · ${clip(f.fact, 90)}`,
+              href: `/facts/${f.id}`,
+              down: r.down,
+              up: r.up,
+              reasons,
+            },
+          ]
         : [];
     }
     const [qid] = String(r.ref).split(':'),
@@ -977,11 +1092,80 @@ export function aiQuality(days = 14) {
             href: `/practice/mcq?q=${encodeURIComponent(qid)}`,
             down: r.down,
             up: r.up,
+            reasons,
           },
         ]
       : [];
   });
   return { days, byKind, disliked };
+}
+
+// ---- class radar: who needs a hand ----
+export type RadarFlag = 'never' | 'silent' | 'behind';
+/**
+ * Every student (not admins): readiness, days to the exam, due backlog, last study day, streak and pace, with flags
+ * for never signed in, silent for 3 days or more, and behind pace. The student guide says admins can see this.
+ */
+export function classRadar() {
+  const t = now();
+  const last = new Map(
+    (
+      db
+        .prepare(
+          `SELECT user_id id, MAX(t) t FROM (
+             SELECT user_id, MAX(reviewed_at) t FROM srs_log GROUP BY user_id
+             UNION ALL SELECT user_id, MAX(created_at) FROM mcq_attempts GROUP BY user_id
+             UNION ALL SELECT e.user_id, MAX(a.answered_at) FROM exam_answers a JOIN exams e ON e.id = a.exam_id GROUP BY e.user_id
+             UNION ALL SELECT user_id, MAX(started_at) FROM active_time GROUP BY user_id
+           ) GROUP BY user_id`,
+        )
+        .all() as { id: number; t: number | null }[]
+    ).map((r) => [r.id, r.t ?? 0]),
+  );
+  const days = activeDays(t - STUDY_WINDOW),
+    freezes = freezeStates();
+  const users = db
+    .prepare(
+      "SELECT id, username, display_name name, must_change, last_seen_at seen FROM users WHERE role = 'member' AND disabled = 0 ORDER BY display_name",
+    )
+    .all() as { id: number; username: string; name: string; must_change: number; seen: number | null }[];
+  return users.map((u) => {
+    const g = getGoals(u.id),
+      examDays = daysUntil(g.examDate),
+      pace = pacing(u.id, examDays);
+    const lastStudy = last.get(u.id) ?? 0;
+    const flags: RadarFlag[] = [];
+    if (!u.seen && u.must_change) flags.push('never');
+    else if (lastStudy < t - 3 * DAY) flags.push('silent');
+    if (pace.status === 'behind') flags.push('behind');
+    return {
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      lastSeen: u.seen,
+      lastStudy,
+      streak: peekStreak(days.get(u.id) ?? new Set(), freezes.get(u.id) ?? freezeState(null), t).streak,
+      readiness: analytics(u.id).readiness.score,
+      examDays,
+      backlog: one('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?', u.id, t),
+      pace: pace.status,
+      flags,
+    };
+  });
+}
+
+/** One-tap nudge from the radar: an in-app notification saying what would help most. */
+export function nudgeStudent(actorId: number, uid: number): Result<{ ok: true }> {
+  const r = classRadar().find((x) => x.id === uid);
+  if (!r) return { error: 'Student not found.', status: 404 };
+  const body = r.flags.includes('never')
+    ? 'Your Lightbox account is ready. Sign in and set your exam date to get a daily plan.'
+    : r.backlog > 0
+      ? `You have ${r.backlog} card${r.backlog === 1 ? '' : 's'} waiting. Ten minutes today keeps them from piling up.`
+      : 'A short session today keeps your streak and your plan on track.';
+  notify(uid, { kind: 'nudge', title: 'A nudge from your admin', body, href: '/' }, actorId);
+  audit(actorId, 'radar.nudge', r.username);
+  return { ok: true };
 }
 
 // ---- AI usage ----

@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
 import { db, now } from './db';
-import { dayStart, minuteOfDay } from '../lib/time';
+import { DAY, dayStart, daysUntil, minuteOfDay } from '../lib/time';
 import { mistakeCounts } from './mistakes';
 import { getProfile } from './profile';
+import { getGoals } from './analytics';
+import { activeDays, freezeOf, peekStreak, STUDY_WINDOW } from './streaks';
+import { challengeStatus } from './exams';
 import { errorText, log } from './log';
 
 // Web Push without a library. Every push is empty, so nothing needs encrypting (RFC 8291); it carries only a VAPID
@@ -134,8 +137,70 @@ export async function pushTo(uid: number, daily = false) {
   return sent;
 }
 
-/** What the notification says: due cards and mistakes, or a nudge to start. */
+/**
+ * One message, the most useful one: a streak ending tonight, an exam milestone, the weekly challenge's last day,
+ * mistakes due, or today's plan. Quiet (no reminder) right after studying or once today's goals are met.
+ */
 export function summary(uid: number, t = now()) {
+  const base = plainSummary(uid, t);
+  const recent = (
+    db
+      .prepare(
+        'SELECT MAX(t) t FROM (SELECT MAX(reviewed_at) t FROM srs_log WHERE user_id = @u UNION ALL SELECT MAX(created_at) FROM mcq_attempts WHERE user_id = @u)',
+      )
+      .get({ u: uid }) as { t: number | null }
+  ).t;
+  if (recent && recent <= t && recent > t - 2 * 3600_000 && recent >= dayStart(t))
+    return { ...base, kind: 'recent', quiet: true };
+  const g = getGoals(uid);
+  const goalsMet =
+    base.today > 0 &&
+    (
+      db.prepare('SELECT COUNT(*) n FROM srs_log WHERE user_id = ? AND reviewed_at >= ?').get(uid, dayStart(t)) as {
+        n: number;
+      }
+    ).n >= Math.max(1, g.cards);
+  if (goalsMet && base.due + base.mistakes === 0) return { ...base, kind: 'met', quiet: true };
+  const streak = peekStreak(activeDays(t - STUDY_WINDOW, uid).get(uid) ?? new Set(), freezeOf(uid), t).streak;
+  if (streak > 0 && base.today === 0 && minuteOfDay(t) >= 18 * 60)
+    return {
+      ...base,
+      kind: 'streak',
+      quiet: false,
+      title: `Your ${streak}-day streak ends tonight`,
+      body: 'A few cards before midnight keep it going.',
+      url: base.due ? '/practice/cards' : '/',
+    };
+  const days = daysUntil(g.examDate);
+  if (days !== null && [60, 30, 14, 7, 3, 1].includes(days))
+    return {
+      ...base,
+      kind: 'exam',
+      quiet: false,
+      title: `Exam in ${days} day${days === 1 ? '' : 's'}`,
+      body:
+        days <= 3
+          ? 'Light review only now: due cards and your mistakes.'
+          : days <= 14
+            ? 'The last stretch: reviews, mistakes and questions. Today’s plan is ready.'
+            : 'Today’s plan keeps you on pace.',
+      url: '/',
+    };
+  const ch = challengeStatus(uid);
+  if (ch.n > 0 && !ch.mine?.finished && ch.endsAt - t < DAY && ch.endsAt > t)
+    return {
+      ...base,
+      kind: 'challenge',
+      quiet: false,
+      title: 'This week’s challenge ends today',
+      body: `${ch.n} questions, about ${ch.n} minutes.`,
+      url: '/class#challenge',
+    };
+  return { ...base, kind: base.mistakes && !base.due ? 'mistakes' : 'plan', quiet: false };
+}
+
+/** Due cards and mistakes, or a nudge to start. */
+function plainSummary(uid: number, t = now()) {
   const due = (
     db.prepare('SELECT COUNT(*) n FROM srs_cards WHERE user_id = ? AND due <= ?').get(uid, t) as { n: number }
   ).n;
@@ -180,7 +245,7 @@ export async function remind(t = now()) {
     const at = getProfile(u.id).prefs.remindAt;
     if (typeof at !== 'number' || minute < at || minute > at + PUSH.window) continue;
     const s = summary(u.id, t);
-    if (s.due + s.mistakes === 0 && s.today > 0) continue;
+    if (s.quiet || (s.due + s.mistakes === 0 && s.today > 0 && s.kind === 'plan')) continue;
     if (await pushTo(u.id, true)) n++;
   }
   return n;

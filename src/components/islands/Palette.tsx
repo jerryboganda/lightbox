@@ -33,6 +33,9 @@ import {
   Wand,
   RotateCcw,
   X,
+  NotebookPen,
+  Highlighter,
+  FolderOpen,
 } from 'lucide-react';
 import { expansions } from '../../lib/synonyms';
 import { fetchJson } from '../../lib/fetch-json';
@@ -40,7 +43,7 @@ import { calm } from './calm';
 
 type Doc = {
   id: string;
-  type: 'topic' | 'fact' | 'mcq' | 'image';
+  type: 'topic' | 'fact' | 'mcq' | 'image' | 'note' | 'highlight' | 'card' | 'collection' | 'ai';
   title: string;
   text: string;
   href: string;
@@ -54,6 +57,11 @@ const TYPE = {
   fact: { icon: FileText, name: 'Facts' },
   mcq: { icon: CircleHelp, name: 'MCQs' },
   image: { icon: Image, name: 'Atlas' },
+  note: { icon: NotebookPen, name: 'My notes' },
+  highlight: { icon: Highlighter, name: 'My highlights' },
+  card: { icon: Layers, name: 'My cards' },
+  collection: { icon: FolderOpen, name: 'My collections' },
+  ai: { icon: Sparkles, name: 'AI questions' },
 };
 const LABEL_COLOR: Record<string, string> = {
   cited: 's-cited',
@@ -108,7 +116,7 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     };
     // detail.q (or lbPaletteQuery for requests made before hydration) pre-fills the search.
     const onOpen = (e: Event) => {
-      const w = window as any;
+      const w = window;
       w.lbPaletteWanted = false;
       setOpen(true);
       setQ((e as CustomEvent).detail?.q ?? w.lbPaletteQuery ?? '');
@@ -116,11 +124,11 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('lb:palette', onOpen);
-    (window as any).lbPaletteReady = true;
-    if ((window as any).lbPaletteWanted) {
+    window.lbPaletteReady = true;
+    if (window.lbPaletteWanted) {
       setOpen(true);
-      setQ((window as any).lbPaletteQuery ?? '');
-      (window as any).lbPaletteQuery = '';
+      setQ(window.lbPaletteQuery ?? '');
+      window.lbPaletteQuery = '';
     }
     return () => {
       window.removeEventListener('keydown', onKey);
@@ -133,7 +141,7 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
       setQ('');
       return;
     }
-    (window as any).lbPaletteWanted = false;
+    window.lbPaletteWanted = false;
     setRecent(readRecent());
     setHere(whereAmI());
     setScope('all');
@@ -142,8 +150,9 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     if (loading.current) return;
     loading.current = true;
     setFailed(false);
-    fetchJson<Doc[]>('/api/search-index')
-      .then(setDocs)
+    // The shared index and the member's own things (notes, highlights, cards, collections), searched together.
+    Promise.all([fetchJson<Doc[]>('/api/search-index'), fetchJson<Doc[]>('/api/search-mine').catch(() => [] as Doc[])])
+      .then(([a, b]) => setDocs([...b, ...a]))
       .catch(() => setFailed(true))
       .finally(() => (loading.current = false));
   }, []);
@@ -225,7 +234,8 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     { label: 'Practise MCQs', icon: Target, run: () => go('/practice/mcq') },
     { label: 'Browse study topics', icon: BookOpenText, run: () => go('/study') },
     { label: 'Open the image atlas', icon: Images, run: () => go('/atlas') },
-    { label: 'Open the review centre', icon: ShieldAlert, run: () => go('/review') },
+    { label: 'Open exam traps', icon: ShieldAlert, run: () => go('/review') },
+    { label: 'About the data', icon: ShieldAlert, run: () => go('/about') },
     { label: 'Open my library', icon: Bookmark, run: () => go('/library') },
     { label: 'Open analytics', icon: ChartNoAxesCombined, run: () => go('/analytics') },
     { label: 'Build a custom quiz', icon: ListChecks, run: () => go('/practice/builder') },
@@ -272,7 +282,8 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     },
     ...(isAdmin ? [{ label: 'Manage users', icon: UsersRound, run: () => go('/admin') }] : []),
   ];
-  const groups = (['topic', 'fact', 'mcq', 'image'] as const)
+  // Groups follow the best match: the type of the top result comes first, whatever it is.
+  const groups = [...new Set(results.map((r) => r.type))]
     .map((t) => ({ t, items: results.filter((r) => r.type === t).slice(0, t === 'fact' ? 12 : 6) }))
     .filter((g) => g.items.length);
 

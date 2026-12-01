@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import stats from '../../src/data/stats.json'; // counts come from the content export, not the tests
 import Database from 'better-sqlite3';
 import zlib from 'node:zlib';
 import { createUser } from '../../src/server/auth';
@@ -87,7 +88,7 @@ describe('anki package', () => {
     expect(JSON.parse(row.dconf)['1']).toBeTruthy();
     for (const t of ['notes', 'cards'])
       expect((col.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n).toBe(cards.length);
-    expect(cards.length).toBe(420);
+    expect(cards.length).toBe(stats.anki);
     expect(col.prepare('SELECT COUNT(*) n FROM cards WHERE did != ? OR type != 0 OR queue != 0').get(deck.id)).toEqual({
       n: 0,
     });
@@ -187,8 +188,8 @@ describe('scopes', () => {
     ])
       expect(resolveScope(me, bad)).toBeNull();
     const list = exportScopes(me);
-    expect(list[0]).toEqual({ scope: 'all', label: 'All verified cards', count: 420 });
-    expect(list.filter((s) => s.scope.startsWith('system:')).reduce((a, s) => a + s.count, 0)).toBe(420);
+    expect(list[0]).toEqual({ scope: 'all', label: 'All verified cards', count: stats.anki });
+    expect(list.filter((s) => s.scope.startsWith('system:')).reduce((a, s) => a + s.count, 0)).toBe(stats.anki);
     expect(fileStem('system:gyn-obs')).toBe('lightbox-system-gyn-obs');
   });
 
@@ -286,6 +287,7 @@ describe('my data', () => {
       'cards',
       'flashcardReviews',
       'readingTime',
+      'selfTests',
       'cardsPutOff',
       'plans',
       'mcqAttempts',
