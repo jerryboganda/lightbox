@@ -590,6 +590,11 @@ export default function StudyTimer() {
                     step={1}
                     required
                     defaultValue={today.goals[g.key]}
+                    // A number typed by hand is the student's own goal, so the plan stops setting them.
+                    onInput={(e) => {
+                      const box = e.currentTarget.form?.elements.namedItem('auto');
+                      if (box instanceof HTMLInputElement) box.checked = false;
+                    }}
                   />
                 </label>
               ))}

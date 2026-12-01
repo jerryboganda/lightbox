@@ -71,7 +71,10 @@ test("goals API validates input and returns today's progress", async ({ page }) 
     expect(r.status()).toBe(400);
     expect((await r.json()).error).toBeTruthy();
   }
-  const r = await page.request.put('/api/goals', { data: { ...before.goals, cards: (before.goals.cards % 200) + 1 } });
+  // auto: false keeps the numbers given; with auto on, the day's plan sets them.
+  const r = await page.request.put('/api/goals', {
+    data: { ...before.goals, cards: (before.goals.cards % 200) + 1, auto: false },
+  });
   expect(r.status()).toBe(200);
   expect((await r.json()).goals.cards).toBe((before.goals.cards % 200) + 1);
   expect(
@@ -105,7 +108,7 @@ test('study timer runs, pauses and survives navigation and reload', async ({ pag
 test('a focus phase that ended while away is recorded once', async ({ page }) => {
   const before = (await goalsNow(page)).done.minutes as number;
   await page.goto('/api/health'); // same origin, no timer island yet
-  await page.evaluate(() => {
+  const startedAt = await page.evaluate(() => {
     const t = Date.now();
     localStorage.setItem(
       'lb-timer',
@@ -123,10 +126,19 @@ test('a focus phase that ended while away is recorded once', async ({ page }) =>
         dock: 'pill',
       }),
     );
+    return t - 61_000;
   });
   await page.goto('/practice');
   await expect(page.getByText('Your focus session finished while you were away.')).toBeVisible();
-  await expect.poll(async () => (await goalsNow(page)).done.minutes, { timeout: 5000 }).toBe(before + 1);
+  // Study minutes merge every source (the mobile run shares this account), so the session itself is counted.
+  const sessions = async () =>
+    ((await (await page.request.get('/api/export/me.json')).json()).studySessions as { startedAt: number }[]).filter(
+      (x) => x.startedAt === startedAt,
+    ).length;
+  await expect.poll(sessions, { timeout: 5000 }).toBe(1);
+  await page.reload();
+  await expect.poll(sessions).toBe(1);
+  expect((await goalsNow(page)).done.minutes).toBeGreaterThanOrEqual(before + 1);
   await expect(page.locator('.tm-pill-phase')).toHaveText('Break');
 });
 
@@ -168,7 +180,9 @@ test('daily goals edit from the analytics page and show on home', async ({ page 
   await mcqs.fill(String(next));
   await panel.getByRole('button', { name: 'Save goals' }).click();
   await expect(page.getByText('Goals saved')).toBeVisible();
-  await expect(panel.getByText(`/${next}`, { exact: true })).toBeVisible();
+  await expect(
+    panel.getByRole('listitem').filter({ hasText: 'MCQs' }).getByText(`/${next}`, { exact: true }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();

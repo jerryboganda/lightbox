@@ -72,12 +72,16 @@ export default function NextStep({ className = '' }: { className?: string }) {
           </p>
         )}
       </div>
-      <button ref={btn} type="button" className="btn btn-sm btn-primary" onClick={go} disabled={busy}>
-        {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : null}
-        Continue
-        <span className="kbd max-sm:hidden">Enter</span>
-        <ArrowRight size={14} aria-hidden="true" />
-      </button>
+      <span className="flex items-center gap-2">
+        <span className="kbd max-sm:hidden" aria-hidden="true">
+          Enter
+        </span>
+        <button ref={btn} type="button" className="btn btn-sm btn-primary" onClick={go} disabled={busy}>
+          {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : null}
+          Continue
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
+      </span>
     </div>
   );
 }
