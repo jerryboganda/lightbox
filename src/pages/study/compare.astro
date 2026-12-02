@@ -6,7 +6,17 @@ import LineDot from '../../components/LineDot.astro';
 import Legend from '../../components/Legend.astro';
 import ViewSwitch from '../../components/ViewSwitch.astro';
 import { factById, LABELS, SYSTEMS, topics, type Bullet, type Topic } from '../../lib/data';
-import { alignSections, compareWith, differentials, MAX_COMPARE, parseCompare, starterPairs } from '../../server/study';
+import {
+  alignSections,
+  compareWith,
+  contrast,
+  differentials,
+  MAX_COMPARE,
+  parseCompare,
+  starterPairs,
+} from '../../server/study';
+import { topicMastery } from '../../server/learner';
+import { topicQuestions } from '../../server/exams';
 
 const add = Astro.url.searchParams.get('add');
 const chosen = parseCompare(Astro.url.searchParams.get('t'), add);
@@ -14,6 +24,10 @@ const href = (ts: Topic[]) => (ts.length ? `/study/compare?t=${ts.map((t) => t.s
 if (add !== null) return Astro.redirect(href(chosen));
 
 const rows = alignSections(chosen);
+// Look-alikes: lines that say the same in another note can be hidden; what tells each apart comes first.
+const { shared, apart } = contrast(chosen);
+const tm = chosen.length ? topicMastery(Astro.locals.user!.id) : new Map();
+const quizN = Math.min(10, new Set(chosen.flatMap((t) => topicQuestions(t.slug).map((p) => p.qid))).size);
 const full = chosen.length >= MAX_COMPARE;
 const suggest = full
   ? []
@@ -162,7 +176,63 @@ const counts = (t: Topic) => {
     </>
   ) : (
     <>
+      {apart.some((a) => a.lines.length) && (
+        <section class="apart reveal mt-6" style="--i:2" aria-labelledby="apart-h">
+          <div class="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 id="apart-h" class="flex items-center gap-2 font-medium">
+                <Icon name="Split" size={17} class="text-accent" />
+                Tell them apart
+              </h2>
+              <p class="text-sm text-muted">The lines in each note least like anything in the others.</p>
+            </div>
+            {quizN > 0 && (
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                data-cmp-quiz={JSON.stringify(chosen.map((t) => t.slug))}
+                data-title={chosen.map((t) => t.title).join(' vs ')}
+                data-count={quizN}
+                data-no-print
+              >
+                <Icon name="ListChecks" size={15} />
+                Quiz me on these ({quizN})
+              </button>
+            )}
+          </div>
+          <div class="apart-grid mt-3" style={`--n:${chosen.length}`}>
+            {apart.map((a) => (
+              <div class="panel p-4">
+                <p class="font-medium leading-snug">{a.topic.title}</p>
+                {(tm.get(a.topic.slug)?.evidence ?? 0) > 0 && (
+                  <p class="text-xs text-muted">
+                    Your mastery <span class="num">{Math.round(tm.get(a.topic.slug)!.mastery * 100)}%</span>
+                  </p>
+                )}
+                {a.lines.length ? (
+                  <ul class="mt-2 space-y-2">
+                    {a.lines.map((b) => (
+                      <li class="flex gap-2 text-sm">
+                        <span class={`adot s-${b.label ?? 'neutral'}`} aria-hidden="true"></span>
+                        <span class="longform">{b.text.replace('Paper differs:', 'Paper differs.')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="mt-2 text-sm text-muted">Every line here is close to one in another note.</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <div class="mt-5 flex flex-wrap items-center justify-end gap-2" data-no-print>
+        {shared.size > 0 && (
+          <button type="button" class="btn btn-sm" aria-pressed="false" data-diff-only>
+            <Icon name="EyeOff" size={15} />
+            Differences only <span class="num text-muted">({shared.size} alike hidden)</span>
+          </button>
+        )}
         <Legend />
         <ViewSwitch />
       </div>
@@ -224,7 +294,7 @@ const counts = (t: Topic) => {
                       {c.map((b) => {
                         const paper = b.text.startsWith('Paper differs:');
                         return (
-                          <li class="b" data-line>
+                          <li class="b" data-line data-shared={shared.has(b) ? '' : undefined}>
                             <LineDot label={b.label} />
                             <div class="min-w-0">
                               <p class="longform">
@@ -291,6 +361,31 @@ const counts = (t: Topic) => {
   import { navigate } from 'astro:transitions/client';
   import { toast } from '../../scripts/toast';
   function init() {
+    document.querySelector<HTMLButtonElement>('[data-diff-only]')?.addEventListener('click', (e) => {
+      const b = e.currentTarget as HTMLButtonElement,
+        on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      document.querySelector('[data-cmp]')?.classList.toggle('diff-only', on);
+    });
+    document.querySelector<HTMLButtonElement>('[data-cmp-quiz]')?.addEventListener('click', async (e) => {
+      const b = e.currentTarget as HTMLButtonElement;
+      b.disabled = true;
+      const r = await fetch('/api/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'quiz',
+          count: Number(b.dataset.count),
+          shuffle: true,
+          title: `Compare · ${b.dataset.title}`.slice(0, 80),
+          filters: { topics: JSON.parse(b.dataset.cmpQuiz!) },
+        }),
+      }).catch(() => null);
+      const j = await r?.json().catch(() => null);
+      b.disabled = false;
+      if (!r?.ok || !j?.href) return toast(j?.error ?? 'Could not start the quiz. Try again.', 'bad');
+      navigate(j.href);
+    });
     document.querySelector<HTMLButtonElement>('[data-tsv]')?.addEventListener('click', async (e) => {
       const b = e.currentTarget as HTMLButtonElement;
       try {
@@ -407,6 +502,26 @@ const counts = (t: Topic) => {
 </script>
 
 <style>
+  .apart-grid {
+    display: grid;
+    gap: 0.75rem;
+  }
+  @media (min-width: 768px) {
+    .apart-grid {
+      grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    }
+  }
+  .adot {
+    flex: none;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin-top: 0.5rem;
+    border-radius: 99px;
+    background: var(--c, var(--faint));
+  }
+  .diff-only :global([data-shared]) {
+    display: none;
+  }
   .picker {
     display: flex;
     gap: 0.5rem;

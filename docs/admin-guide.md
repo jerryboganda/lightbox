@@ -59,6 +59,8 @@ The very first admin is created from the `ADMIN_USERNAME`, `ADMIN_DISPLAY_NAME` 
 
 **Admin › Radar** lists every student, flagged ones first: readiness, days to the exam, cards due, last study day and streak. Flags mark anyone who **never signed in**, has been **silent 3+ days** or is **behind pace**. **Nudge** sends that student one in-app notification saying what would help most (sign in, the cards waiting, or a short session today). Nudges are written to the audit log.
 
+**Model check**, under the radar, tests the mastery number every page uses. **Run the check** replays the last 60 days: each past-paper answer is compared with what the model said about its topic that morning (only evidence from before then), with plain accuracy so far, and with the class average. It reports a Brier score for each (lower is better; the model should beat plain accuracy and both should beat the class average) and a table of how the model's predicted chances held up. It takes a few seconds and is cached for 10 minutes.
+
 ## Moderation
 
 Classmates can comment on facts, topics, MCQs, images and disputed items. They can also upvote comments and report errors. Comments and reports never change the content itself, which belongs to the pipeline.
@@ -145,15 +147,17 @@ Hand these to the pipeline as candidates for new facts, better cards or verifica
 
 The server writes JSON log lines to standard output. Set `LOG_LEVEL` to `info` for more detail while debugging.
 
+**Alerts:** when the server logs 10 or more errors within 10 minutes (browser errors don't count), every admin gets one in-app notification pointing here, at most once an hour. A deploy that fails its checks and is rolled back also notifies every admin.
+
 ## Daily reminders
 
 Students can turn on one study reminder a day under **Account › Study settings**. Reminders need a VAPID key pair on the server:
 
 1. On a development machine, run `npm run vapid`. It prints three lines.
 2. Paste them into `/opt/lightbox/.env` as `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` or `https:` contact).
-3. Recreate the web container so it reads them: `cd /opt/lightbox && TAG=$(cat .tag) docker compose up -d --force-recreate web`.
+3. Recreate the web container so it reads them: `cd /opt/lightbox && docker compose up -d --force-recreate web`.
 
-Without the keys, the reminder setting is hidden. Pushes arrive empty and the app asks the server what to show, so no study data passes through the browser vendors' push services. Keep the same keys: changing them silently breaks everyone's existing subscriptions. A subscription is removed only when the push service says it is gone (404 or 410), so an outage never unsubscribes anyone.
+Each student's reminder fires at the time they chose on their own device's clock (their time zone is saved with the setting); everything else about days stays on Pakistan time. Without the keys, the reminder setting is hidden. Pushes arrive empty and the app asks the server what to show, so no study data passes through the browser vendors' push services. Keep the same keys: changing them silently breaks everyone's existing subscriptions. A subscription is removed only when the push service says it is gone (404 or 410), so an outage never unsubscribes anyone.
 
 ## Exports and the pipeline
 
@@ -175,6 +179,17 @@ Students can also take content out themselves:
 - **Their own data as JSON:** from the Account page (`/api/export/me.json`).
 
 These exports only ever contain the requesting user's own data, plus verified cards.
+
+## Deploys
+
+A push to `main` runs the tests, builds the image and deploys it. On the server, `/opt/lightbox/release.sh`:
+
+1. Backs up the database first (the deploy stops if the backup fails).
+2. Records the new image tag as `TAG=` in `/opt/lightbox/.env` (and in `.tag`), so any later `docker compose up` starts the same version, never a newer `latest` that failed its checks.
+3. Starts it, waits for `/api/health` (which reports the running `version`), then runs `deploy/smoke.mjs` inside the container: the sign-in page, the redirect for signed-out visitors, the service worker, and the main pages signed in, through a two-minute session for the first active admin that is removed afterwards.
+4. If any step fails, puts the previous tag back, waits for it to be healthy and notifies every admin.
+
+Run the smoke test by hand at any time: `docker exec lightbox-web node deploy/smoke.mjs`.
 
 ## Backups and restore
 
@@ -222,9 +237,9 @@ Rotate the key if it may have leaked or a classmate has seen it, or as routine h
 
 1. Create a new key in the OpenCode dashboard.
 2. On the VPS, edit `/opt/lightbox/.env` and replace `OPENCODE_API_KEY=` with the new key.
-3. Recreate the web container so it reads the new environment. A plain `restart` keeps the old values. `TAG` keeps the version that is running (each deploy records it in `.tag`); without it Compose starts `latest`, which may be a build that failed its health check.
+3. Recreate the web container so it reads the new environment. A plain `restart` keeps the old values. The running version stays as it is: each deploy records it as `TAG=` in the same `.env`.
    ```bash
-   cd /opt/lightbox && TAG=$(cat .tag) docker compose up -d --force-recreate web
+   cd /opt/lightbox && docker compose up -d --force-recreate web
    ```
 4. Open any fact page and press **Explain** to check that the AI answers.
 5. Revoke the old key in the OpenCode dashboard.

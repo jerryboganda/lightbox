@@ -1,4 +1,5 @@
 import { db, now } from './db';
+import { notify } from './notify';
 import { DAY } from '../lib/time';
 
 // Structured logs: one JSON line per event on stdout/stderr (picked up by `docker logs` / journald), warnings and
@@ -12,6 +13,8 @@ export interface LogFields {
   userId?: number | null;
 }
 export const LOG = { keep: 2000, slowMs: 1500, maxMessage: 1000 };
+/** Admins hear about this many server errors within windowMs, at most once per quietMs. Browser errors do not count. */
+export const ALERT = { errors: 10, windowMs: 10 * 60_000, quietMs: 60 * 60_000 };
 const RANK: Record<Level, number> = { info: 0, warn: 1, error: 2 };
 const threshold = (): Level => {
   const l = (process.env.LOG_LEVEL ?? '').trim().toLowerCase();
@@ -41,6 +44,7 @@ export function log(level: Level, kind: string, f: LogFields = {}) {
     );
     if (++writes % 100 === 0)
       db.prepare('DELETE FROM app_log WHERE id <= (SELECT MAX(id) FROM app_log) - ?').run(LOG.keep);
+    if (level === 'error' && kind !== 'client') alertAdmins();
   } catch {
     /* logging must never break a request */
   }
@@ -149,3 +153,22 @@ export const resetStats = () => {
   routes.clear();
   beacons.clear();
 };
+
+/** One in-app notification to every admin when server errors pile up; quiet for an hour after (across restarts). */
+function alertAdmins() {
+  const t = now();
+  const n = (
+    db
+      .prepare("SELECT COUNT(*) n FROM app_log WHERE level = 'error' AND kind != 'client' AND at >= ?")
+      .get(t - ALERT.windowMs) as { n: number }
+  ).n;
+  if (n < ALERT.errors) return;
+  if (db.prepare("SELECT 1 FROM notifications WHERE kind = 'alert' AND created_at >= ? LIMIT 1").get(t - ALERT.quietMs))
+    return;
+  notify('admins', {
+    kind: 'alert',
+    title: `${n} server errors in the last 10 minutes`,
+    body: 'Something is failing for students. Admin › Health lists the routes and messages.',
+    href: '/admin?tab=health',
+  });
+}

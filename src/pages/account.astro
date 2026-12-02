@@ -35,6 +35,7 @@ const prefLabels: Record<string, [string, string]> = {
   ],
 };
 const prof = getProfile(user.id);
+const fitted = prof.prefs.fsrs; // flashcard timing fitted to this student (src/server/fit.ts)
 const pushKey = vapid()?.pub ?? '';
 const reminding = !!pushKey && typeof prof.prefs.remindAt === 'number' && pushCount(user.id) > 0;
 const remindAt = prof.prefs.remindAt ?? 19 * 60;
@@ -154,9 +155,20 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
                 </div>
               </div>
               <p class="mt-2 text-xs text-muted" data-ret-hint aria-live="polite"></p>
+              <p class="mt-1 text-xs text-muted" data-fit>
+                {fitted
+                  ? `Timing is tuned to your own memory from ${fitted.n} reviews, and refreshed weekly.`
+                  : 'Timing starts from the standard FSRS settings and tunes itself to your memory after about 30 reviewed cards.'}
+              </p>
             </div>
             {pushKey && (
-              <div class="py-4 last:pb-0" data-push data-key={pushKey} data-on={reminding ? '1' : ''}>
+              <div
+                class="py-4 last:pb-0"
+                data-push
+                data-key={pushKey}
+                data-on={reminding ? '1' : ''}
+                data-tz={prof.prefs.tz ?? ''}
+              >
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div class="text-sm font-medium">Daily reminder</div>
@@ -171,7 +183,7 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
                       value={hhmm}
                       step="900"
                       data-remind-at
-                      aria-label="Reminder time, Pakistan time"
+                      aria-label="Reminder time, on your own clock"
                     />
                     <button type="button" class="btn" data-push-toggle>
                       {reminding ? 'Turn off' : 'Turn on'}
@@ -181,6 +193,7 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
                     </button>
                   </div>
                 </div>
+                <p class="mt-2 text-xs text-muted" data-tz-note hidden></p>
                 <p class="mt-2 text-xs text-muted" data-push-msg role="status"></p>
               </div>
             )}
@@ -415,6 +428,14 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
     const say = (t: string) => {
       msg.textContent = t;
     };
+    // The reminder follows this device's clock; the class calendar stays on Pakistan time.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const note = box.querySelector<HTMLElement>('[data-tz-note]')!;
+    if (zone && zone !== 'Asia/Karachi') {
+      note.textContent = `Your device is on ${zone} time, and the reminder follows it. Days, streaks, goals and the weekly challenge stay on Pakistan time.`;
+      note.hidden = false;
+    }
+    if (box.dataset.on && zone && box.dataset.tz !== zone) post('/api/account/prefs', { tz: zone }).catch(() => {});
     const setOn = (on: boolean) => {
       box.dataset.on = on ? '1' : '';
       toggle.textContent = on ? 'Turn off' : 'Turn on';
@@ -474,9 +495,9 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
           say(await errorOf(res, 'Could not turn reminders on.'));
           return;
         }
-        await post('/api/account/prefs', { remindAt: minutes() });
+        await post('/api/account/prefs', { remindAt: minutes(), tz: zone });
         setOn(true);
-        say(`On. One reminder a day after ${time.value}, Pakistan time, when there is something to review.`);
+        say(`On. One reminder a day after ${time.value} your time, when there is something to review.`);
       } catch {
         say('Could not change reminders. Try again.');
       } finally {
@@ -485,7 +506,7 @@ const hhmm = `${String(Math.floor(remindAt / 60)).padStart(2, '0')}:${String(rem
     });
     time.addEventListener('change', async () => {
       if (!box.dataset.on) return;
-      const res = await post('/api/account/prefs', { remindAt: minutes() }).catch(() => null);
+      const res = await post('/api/account/prefs', { remindAt: minutes(), tz: zone }).catch(() => null);
       say(res?.ok ? `Reminder moved to ${time.value}.` : 'Not saved, try again.');
     });
     test.addEventListener('click', async () => {

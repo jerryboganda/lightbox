@@ -33,10 +33,9 @@
   height: 2.85rem;
   padding: 0 0.3rem 0 0.3rem;
   border-radius: 99px;
-  background: color-mix(in oklab, var(--raised) 90%, transparent);
+  background: var(--raised); /* opaque: its text must keep its contrast over whatever scrolls beneath */
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(14px) saturate(1.2);
   animation: tm-in var(--d3) var(--ease) both;
 }
 .tm-pill-main {

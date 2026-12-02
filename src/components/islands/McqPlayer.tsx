@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, RotateCcw, Shuffle, ThumbsUp, X } from 'lucide-react';
-import { isPlayable, PAPERS, isContested } from '../../lib/quiz';
+import { isPlayable, PAPERS, isContested, type PublicMcq, type Reveal } from '../../lib/quiz';
 import { fetchJson } from '../../lib/fetch-json';
 import LoadError from './LoadError';
 import Thread from './Thread';
@@ -11,24 +11,8 @@ import SetEnd from './SetEnd';
 import Feedback, { ConfidencePicker, type TopicLink } from './Feedback';
 import { toast } from '../../scripts/toast';
 
-type Mcq = {
-  qid: string;
-  paper: string;
-  stem: string;
-  options: Record<string, string>;
-  key: string;
-  keyEvidence: string;
-  myAnswer: string;
-  confidence: string;
-  reason: string;
-  verdict: string;
-  evidence: string;
-  note: string;
-  notBlind: boolean;
-  notBlindReason: string;
-  file: string;
-  unit: number;
-};
+// The bank arrives without keys; each key comes back from the server when the question is checked.
+type Mcq = PublicMcq;
 type Attempt = { qid: string; choice: string; correct: number | null };
 type Conf = 'sure' | 'unsure' | 'guess';
 const SETS = [
@@ -53,7 +37,8 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
   const [hist, setHist] = useState<Map<string, Attempt>>(new Map());
   // Mistakes due when the page opened; a snapshot so answering one does not pull it out from under the student.
   const [due, setDue] = useState<string[]>([]);
-  const [unsaved, setUnsaved] = useState(false); // the last answer did not reach the server
+  const [reveals, setReveals] = useState<Map<string, Reveal>>(new Map());
+  const [checking, setChecking] = useState(false);
   const [topics, setTopics] = useState<TopicLink[]>([]); // what the checked question tests
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [paper, setPaper] = useState('all');
@@ -110,7 +95,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       (m) =>
         (paper === 'all' || m.paper === paper) &&
         (set === 'all' ||
-          (set === 'keyed' && m.key) ||
+          (set === 'keyed' && m.keyed) ||
           (set === 'disputed' && m.verdict === 'DISPUTED') ||
           (set === 'unanswered' && !hist.has(m.qid)) ||
           (set === 'wrong' && hist.get(m.qid)?.correct === 0)),
@@ -125,6 +110,7 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
 
   const m = list[Math.min(i, list.length - 1)];
   const prior = m && hist.get(m.qid);
+  const rv = m && reveals.get(m.qid);
 
   useEffect(() => {
     setPick(null);
@@ -154,8 +140,9 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
       setErr('Choose an option first.');
       return;
     }
-    setChecked(true);
-    setUnsaved(false);
+    if (checking) return;
+    setChecking(true);
+    setErr('');
     setTopics([]);
     const r = await fetch('/api/mcq/attempt', {
       method: 'POST',
@@ -169,13 +156,17 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
     })
       .then((x) => x.json())
       .catch(() => null);
-    if (r && 'correct' in r) {
-      setHist((h) => new Map(h).set(m.qid, { qid: m.qid, choice: pick, correct: r.correct }));
-      setTopics(r.topics ?? []);
-      if (r.correct === 1) navigator.vibrate?.(12);
-      else if (r.correct === 0) navigator.vibrate?.([20, 40, 20]);
-    } else setUnsaved(true);
-  }, [m, pick, conf]);
+    setChecking(false);
+    // The key only comes from the server, so an answer that did not reach it cannot be marked yet.
+    if (!r || !('correct' in r) || !r.reveal)
+      return setErr('Could not check your answer. Check your connection and try again.');
+    setReveals((v) => new Map(v).set(m.qid, r.reveal));
+    setHist((h) => new Map(h).set(m.qid, { qid: m.qid, choice: pick, correct: r.correct }));
+    setTopics(r.topics ?? []);
+    setChecked(true);
+    if (r.correct === 1) navigator.vibrate?.(12);
+    else if (r.correct === 0) navigator.vibrate?.([20, 40, 20]);
+  }, [m, pick, conf, checking]);
 
   const dismiss = useCallback(async (qid: string) => {
     const r = await fetch(`/api/mistakes?qid=${encodeURIComponent(qid)}`, {
@@ -259,10 +250,10 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
     );
   const answered = list.filter((x) => hist.has(x.qid)).length;
   const optionState = (l: string) => {
-    if (!checked) return pick === l ? 'picked' : '';
-    if (m.key && l === m.key) return 'right';
-    if (pick === l && m.key && l !== m.key) return 'wrong';
-    if (!m.key && l === m.myAnswer) return 'model';
+    if (!checked || !rv) return pick === l ? 'picked' : '';
+    if (rv.key && l === rv.key) return 'right';
+    if (pick === l && rv.key && l !== rv.key) return 'wrong';
+    if (!rv.key && l === rv.myAnswer) return 'model';
     return pick === l ? 'picked' : 'dim';
   };
 
@@ -395,24 +386,17 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                 {err}
               </p>
             )}
-            {!checked && m.key && <ConfidencePicker id={m.qid} value={conf} onChange={setConf} />}
+            {!checked && m.keyed && <ConfidencePicker id={m.qid} value={conf} onChange={setConf} />}
 
             <AnimatePresence>
-              {checked && (
+              {checked && rv && (
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1], delay: 0.05 }}
                 >
-                  <Feedback
-                    q={m}
-                    pick={pick}
-                    conf={conf}
-                    topics={topics}
-                    saved={unsaved ? 'failed' : 'ok'}
-                    onSaveAgain={check}
-                  >
-                    {set === 'mistakes' && pick === m.key && !dismissed.has(m.qid) && (
+                  <Feedback q={{ ...m, ...rv }} pick={pick} conf={conf} topics={topics}>
+                    {set === 'mistakes' && pick === rv.key && !dismissed.has(m.qid) && (
                       <button type="button" className="btn btn-sm btn-ghost" onClick={() => dismiss(m.qid)}>
                         <ThumbsUp size={14} />
                         I've got this, stop showing it
@@ -423,10 +407,10 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                 </motion.div>
               )}
             </AnimatePresence>
-            {checked && (isContested(m.verdict) || !m.key) && Object.keys(m.options).length >= 2 && (
+            {checked && (isContested(m.verdict) || !m.keyed) && Object.keys(m.options).length >= 2 && (
               <div className="mt-3">
                 <p className="mb-1.5 text-xs text-muted">
-                  The key here is {m.key ? 'disputed' : 'missing'}. Tell the class which answer you'd pick:
+                  The key here is {m.keyed ? 'disputed' : 'missing'}. Tell the class which answer you'd pick:
                 </p>
                 <Poll key={m.qid} mcqQid={m.qid} compact />
               </div>
@@ -448,8 +432,8 @@ function McqPlayer({ missing = null }: { missing?: Missing | null }) {
                 <ArrowLeft size={16} />
               </button>
               {!checked ? (
-                <button type="button" className="btn btn-primary ml-auto" onClick={check}>
-                  Check answer
+                <button type="button" className="btn btn-primary ml-auto" onClick={check} disabled={checking}>
+                  {checking ? 'Checking…' : 'Check answer'}
                 </button>
               ) : i < list.length - 1 ? (
                 <button type="button" className="btn btn-primary ml-auto" onClick={() => go(1)}>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import Database from 'better-sqlite3';
 import { hash } from '@node-rs/argon2';
@@ -250,7 +251,7 @@ test('reports show the item in context; accept with a note notifies the reporter
 
   await page.goto('/admin?tab=moderation&status=accepted&type=fact');
   await hydrated(page, 'Reports');
-  await expect(card).toContainText('Accepted by @e2e');
+  await expect(card).toContainText(/Accepted by @e2e(-m)?\b/);
   await card.getByRole('button', { name: 'Mark fixed' }).click();
   await expect(card).toHaveCount(0);
   expect(one('SELECT status, resolution FROM reports WHERE id = ?', rid)).toEqual({
@@ -294,7 +295,7 @@ test('comments: hide with a reason, unhide, and delete for good', async ({ page 
   await row.getByRole('button', { name: 'Hide' }).click();
   await row.getByRole('button', { name: 'Off-topic' }).click();
   await row.getByRole('button', { name: 'Hide comment' }).click();
-  await expect(row).toContainText('Hidden by @e2e: Off-topic');
+  await expect(row).toContainText(/Hidden by @e2e(-m)?: Off-topic/);
   expect(one('SELECT hidden, hidden_reason FROM comments WHERE id = ?', cid)).toEqual({
     hidden: 1,
     hidden_reason: 'Off-topic',
@@ -399,7 +400,7 @@ test('AI review: edit and approve, reject with a reason; the creator hears back'
     body: 'Key is wrong',
   });
   await page.goto('/admin?tab=ai&status=approved');
-  await expect(page.locator(`[data-aimcq="${a}"]`)).toContainText('Approved by @e2e');
+  await expect(page.locator(`[data-aimcq="${a}"]`)).toContainText(/Approved by @e2e(-m)?\b/);
 });
 
 test('an announcement can notify everyone, shows on home, and comes down', async ({ page }) => {
@@ -519,7 +520,7 @@ test.describe('accessibility', () => {
       test(`no serious accessibility issues on /admin?tab=${t} (${scheme})`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(`/admin?tab=${t}`);
-        await page.waitForTimeout(900);
+        await settle(page);
         const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
         const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
         expect(

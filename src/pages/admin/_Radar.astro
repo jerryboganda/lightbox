@@ -9,6 +9,26 @@ const rows = classRadar().sort((a, b) => b.flags.length - a.flags.length || a.re
 const day = (t: number | null) => (t ? dayKey(t) : '–');
 ---
 
+<section class="panel mb-6 p-5" aria-labelledby="mc-h" data-model-check>
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="max-w-2xl">
+      <h2 id="mc-h" class="font-medium">
+        Model check
+      </h2>
+      <p class="mt-1 text-sm text-muted">
+        Does the mastery number predict what students get right next? Each answer from the last 60 days is scored
+        against the model as it stood that morning, against plain accuracy so far, and against the class average. Lower
+        is better.
+      </p>
+    </div>
+    <button type="button" class="btn btn-sm" data-mc-run>
+      <Icon name="Gauge" size={15} />
+      Run the check
+    </button>
+  </div>
+  <div class="mt-4" data-mc-out aria-live="polite"></div>
+</section>
+
 <section class="panel overflow-hidden" aria-labelledby="radar-h">
   <header class="px-5 pt-4">
     <h3 id="radar-h" class="text-sm font-medium">
@@ -80,6 +100,58 @@ const day = (t: number | null) => (t ? dayKey(t) : '–');
 
 <script>
   import { toast } from '../../scripts/toast';
+  type Check = {
+    answers: number;
+    students: number;
+    brier: { model: number; plain: number; base: number };
+    bins: { from: number; to: number; n: number; predicted: number | null; observed: number | null }[];
+  };
+  const pct = (x: number | null) => (x === null ? '–' : `${Math.round(x * 100)}%`);
+  function cell(text: string, right: boolean) {
+    const td = document.createElement('td');
+    td.className = `num p-2${right ? ' text-right' : ''}`;
+    td.textContent = text;
+    return td;
+  }
+  function show(out: HTMLElement, r: Check) {
+    const better =
+      r.brier.model <= r.brier.plain
+        ? 'The model predicts better than plain accuracy.'
+        : 'Plain accuracy predicts better than the model here.';
+    const p = document.createElement('p');
+    p.className = 'text-sm';
+    p.textContent = `${r.answers} answers from ${r.students} students. Brier score: model ${r.brier.model}, plain accuracy ${r.brier.plain}, class average ${r.brier.base}. ${better}`;
+    const t = document.createElement('table');
+    t.className = 'mt-3 w-full text-sm';
+    const cap = t.createCaption();
+    cap.className = 'sr-only';
+    cap.textContent = "How the model's chances held up";
+    const head = t.createTHead().insertRow();
+    head.className = 'text-left text-xs text-muted';
+    for (const [h, right] of [
+      ['Model said', false],
+      ['Answers', true],
+      ['Predicted', true],
+      ['Got right', true],
+    ] as const) {
+      const th = document.createElement('th');
+      th.className = `p-2${right ? ' text-right' : ''}`;
+      th.textContent = h;
+      head.append(th);
+    }
+    const body = t.createTBody();
+    for (const b of r.bins) {
+      const tr = body.insertRow();
+      tr.className = 'border-t border-line';
+      tr.append(
+        cell(`${pct(b.from)}–${pct(b.to)}`, false),
+        cell(String(b.n), true),
+        cell(pct(b.predicted), true),
+        cell(pct(b.observed), true),
+      );
+    }
+    out.replaceChildren(p, t);
+  }
   function init() {
     document.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((b) => {
       b.onclick = async () => {
@@ -98,6 +170,20 @@ const day = (t: number | null) => (t ? dayKey(t) : '–');
         }
       };
     });
+    const run = document.querySelector<HTMLButtonElement>('[data-mc-run]'),
+      out = document.querySelector<HTMLElement>('[data-mc-out]');
+    if (run && out)
+      run.onclick = async () => {
+        run.disabled = true;
+        out.textContent = 'Replaying the model… this can take a few seconds.';
+        const r = (await fetch('/api/admin/model-check')
+          .then((x) => (x.ok ? x.json() : null))
+          .catch(() => null)) as Check | null;
+        run.disabled = false;
+        if (!r) out.textContent = 'Could not run the check. Try again.';
+        else if (!r.answers) out.textContent = 'Not enough answered questions in the last 60 days yet.';
+        else show(out, r);
+      };
   }
   init();
   document.addEventListener('astro:after-swap', init);

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db, now } from './db';
-import { DAY, dayStart, daysUntil, minuteOfDay } from '../lib/time';
+import { DAY, dayStart, daysUntil, minuteOfDay, minuteOfDayIn } from '../lib/time';
 import { mistakeCounts } from './mistakes';
 import { getProfile } from './profile';
 import { getGoals } from './analytics';
@@ -228,11 +228,16 @@ function plainSummary(uid: number, t = now()) {
   };
 }
 
+/** Whether a reminder set for minute `at` of the day is due now, on the student's own clock (Pakistan time without one). */
+export const reminderDue = (at: number | undefined, tz: string | undefined, t: number) => {
+  const m = minuteOfDayIn(tz, t);
+  return typeof at === 'number' && m >= at && m <= at + PUSH.window;
+};
+
 /** Sends today's reminder to members whose reminder time has passed (within a 3-hour window) and who have something to do. */
 export async function remind(t = now()) {
   if (!vapid()) return 0;
-  const minute = minuteOfDay(t),
-    t0 = dayStart(t);
+  const t0 = dayStart(t);
   const users = db
     .prepare(
       `SELECT s.user_id id, MAX(COALESCE(s.last_sent_at, 0)) last FROM push_subs s JOIN users u ON u.id = s.user_id
@@ -242,8 +247,8 @@ export async function remind(t = now()) {
   let n = 0;
   for (const u of users) {
     if (u.last >= t0) continue;
-    const at = getProfile(u.id).prefs.remindAt;
-    if (typeof at !== 'number' || minute < at || minute > at + PUSH.window) continue;
+    const { remindAt, tz } = getProfile(u.id).prefs;
+    if (!reminderDue(remindAt, tz, t)) continue;
     const s = summary(u.id, t);
     if (s.quiet || (s.due + s.mistakes === 0 && s.today > 0 && s.kind === 'plan')) continue;
     if (await pushTo(u.id, true)) n++;

@@ -11,6 +11,7 @@ import { ago } from '../../../lib/text';
 import { getCollection, itemInfo, type ItemInfo } from '../../../server/personal';
 import { intId } from '../../../server/http';
 import { scopeInfo } from '../../../server/exports';
+import { collectionStudy } from '../../../server/library';
 
 const uid = Astro.locals.user!.id;
 const c = getCollection(uid, intId(Astro.params.id));
@@ -37,6 +38,8 @@ const mix = Object.entries(NAMES)
   .map(([k, n]) => `${k} ${n}${k === 1 ? '' : 's'}`)
   .join(' · ');
 const deck = c && scopeInfo(uid, `collection:${c.id}`);
+const study = c ? collectionStudy(uid, c.id) : null;
+const quizN = Math.min(20, study?.qids.length ?? 0);
 const back =
   c && !c.owner
     ? { label: 'Class collections', href: '/library/shared' }
@@ -130,6 +133,50 @@ const back =
         </div>
       </header>
 
+      {study && (study.cards.length > 0 || quizN > 0) && (
+        <section class="studyrow reveal" style="--i:1" aria-labelledby="study-h">
+          <div class="min-w-0 flex-1">
+            <h2 id="study-h" class="font-medium">
+              Study this collection
+            </h2>
+            <p class="text-sm text-muted">
+              {[
+                study.cards.length && `${study.cards.length} flashcard${study.cards.length === 1 ? '' : 's'}`,
+                quizN && `${study.qids.length} past-paper question${study.qids.length === 1 ? '' : 's'}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}{' '}
+              from its facts, topics and questions.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            {study.cards.length > 0 && (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                data-act="study-cards"
+                data-id={c.id}
+                data-facts={JSON.stringify(study.cards)}
+              >
+                <Icon name="Layers" size={15} />
+                Flashcards
+              </button>
+            )}
+            {quizN > 0 && (
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-act="study-quiz"
+                data-qids={JSON.stringify(study.qids)}
+                data-name={c.name}
+              >
+                <Icon name="ListChecks" size={15} />
+                Quiz me on {quizN}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       {items.length ? (
         <ul class="panel reveal mt-6 divide-y divide-line overflow-hidden" style="--i:1" data-list aria-label="Items">
           {items.map((it, i) => (
@@ -243,6 +290,17 @@ const back =
 </script>
 
 <style>
+  .studyrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    margin-top: 1.5rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--line));
+    border-radius: 14px;
+    background: color-mix(in oklab, var(--accent) 6%, var(--panel));
+  }
   .colhead {
     display: flex;
     flex-wrap: wrap;

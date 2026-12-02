@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKE } f
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, CloudOff, Flag, LayoutGrid, LoaderCircle, Send, Timer, X } from 'lucide-react';
 import { navigate } from 'astro:transitions/client';
-import { clock, isContested, PAPERS } from '../../lib/quiz';
+import { clock, PAPERS, type Reveal } from '../../lib/quiz';
 import { toast } from '../../scripts/toast';
 import Feedback, { ConfidencePicker, type Confidence, type TopicLink } from './Feedback';
 import { answerQueue, type Save, type SaveState } from '../../scripts/answer-queue';
@@ -13,18 +13,14 @@ export type PlayerItem = {
   paper: string;
   stem: string;
   options: [string, string][];
-  key?: string;
-  keyEvidence?: string;
-  myAnswer?: string;
-  confidence?: string;
-  reason?: string;
-  verdict?: string;
-  evidence?: string;
-  note?: string;
+  /** Practice only: whether the question has a key; the key itself arrives in `reveal` once it is checked. */
+  keyed?: boolean;
   notBlind?: boolean;
   notBlindReason?: string;
+  reveal?: Reveal;
   topics?: TopicLink[];
 };
+type Shown = { reveal: Reveal; topics?: TopicLink[] };
 export type Ans = { choice: string | null; flagged: boolean; correct: number | null; conf?: Confidence | null };
 interface Props {
   id: number;
@@ -135,6 +131,10 @@ function ExamPlayer(p: Props) {
   const [i, setI] = useState(Math.max(0, Math.min(p.pos, N - 1)));
   const [dir, setDir] = useState(1);
   const [ans, setAns] = useState<Record<string, Ans>>(p.answers);
+  // Keys of checked questions, from the page or from each save's reply.
+  const [revealed, setRevealed] = useState<Record<string, Shown>>(() =>
+    Object.fromEntries(p.items.filter((x) => x.reveal).map((x) => [x.qid, { reveal: x.reveal!, topics: x.topics }])),
+  );
   const [pick, setPick] = useState<string | null>(null);
   const [conf, setConf] = useState<Confidence | null>(null);
   const [err, setErr] = useState('');
@@ -152,6 +152,7 @@ function ExamPlayer(p: Props) {
   const q = p.items[i];
   const a = ans[q.qid] ?? EMPTY;
   const checked = practice && !!a.choice;
+  const rv = revealed[q.qid]?.reveal;
   const answered = p.items.filter((x) => ans[x.qid]?.choice).length;
   const flagged = p.items.filter((x) => ans[x.qid]?.flagged).length;
 
@@ -172,6 +173,15 @@ function ExamPlayer(p: Props) {
       state: setSave,
       closed: () => navigate(location.pathname, { history: 'replace' }),
       complete: () => setDone(true),
+      result: (s, j) => {
+        if (!practice || !j?.reveal) return;
+        setRevealed((v) => ({ ...v, [s.item]: { reveal: j.reveal, topics: j.topics } }));
+        if ('correct' in j) {
+          setAns((v) => ({ ...v, [s.item]: { ...(v[s.item] ?? EMPTY), correct: j.correct } }));
+          if (j.correct === 1) navigator.vibrate?.(12);
+          else if (j.correct === 0) navigator.vibrate?.([20, 40, 20]);
+        }
+      },
     });
     // Answers kept from before a reload: show them, then send them.
     const kept = q.pending();
@@ -179,13 +189,13 @@ function ExamPlayer(p: Props) {
       setAns((s) => {
         const next = { ...s };
         for (const k of kept) {
-          const item = p.items.find((x) => x.qid === k.item);
-          if (!item) continue;
+          if (!p.items.some((x) => x.qid === k.item)) continue;
           const was = next[k.item] ?? EMPTY;
+          // A practice answer is marked when the server replies; until then it shows as checking.
           next[k.item] = {
             choice: k.choice !== undefined ? k.choice : was.choice,
             flagged: k.flagged ?? was.flagged,
-            correct: practice && k.choice && item.key ? (k.choice === item.key ? 1 : 0) : was.correct,
+            correct: was.correct,
           };
         }
         return next;
@@ -243,11 +253,9 @@ function ExamPlayer(p: Props) {
       setErr('Choose an option first.');
       return;
     }
-    const correct = q.key && !isContested(q.verdict ?? '') ? (pick === q.key ? 1 : 0) : null;
-    setAns((s) => ({ ...s, [q.qid]: { ...a, choice: pick, correct, conf } }));
+    // Marked by the server: its reply (through the queue) brings the key and the mark.
+    setAns((s) => ({ ...s, [q.qid]: { ...a, choice: pick, correct: null, conf } }));
     send({ item: q.qid, choice: pick, ms: spent(), confidence: conf });
-    if (correct === 1) navigator.vibrate?.(12);
-    else if (correct === 0) navigator.vibrate?.([20, 40, 20]);
   };
   const flag = () => {
     const f = !a.flagged;
@@ -329,9 +337,10 @@ function ExamPlayer(p: Props) {
   const state = (l: string) => {
     if (!practice) return a.choice === l ? 'picked' : 'idle';
     if (!checked) return pick === l ? 'picked' : 'idle';
-    if (q.key && l === q.key) return 'right';
-    if (a.choice === l && q.key) return 'wrong';
-    if (!q.key && l === q.myAnswer) return 'model';
+    if (!rv) return a.choice === l ? 'picked' : 'dim';
+    if (rv.key && l === rv.key) return 'right';
+    if (a.choice === l && rv.key) return 'wrong';
+    if (!rv.key && l === rv.myAnswer) return 'model';
     return a.choice === l ? 'picked' : 'dim';
   };
   const display = (orig?: string) => (orig ? (LETTERS[q.options.findIndex(([l]) => l === orig)] ?? orig) : '');
@@ -542,21 +551,36 @@ function ExamPlayer(p: Props) {
               </p>
             )}
 
-            {practice && !checked && q.key && <ConfidencePicker id={q.qid} value={conf} onChange={setConf} />}
+            {practice && !checked && q.keyed && <ConfidencePicker id={q.qid} value={conf} onChange={setConf} />}
+            {checked && !rv && (
+              <p className="mt-6 flex items-center gap-2 text-sm text-muted" role="status">
+                {save === 'offline' ? (
+                  <>
+                    <CloudOff size={15} />
+                    Saved on this device. The answer appears once you're back online.
+                  </>
+                ) : (
+                  <>
+                    <LoaderCircle size={15} className="animate-spin" />
+                    Checking…
+                  </>
+                )}
+              </p>
+            )}
             <AnimatePresence>
-              {checked && (
+              {checked && rv && (
                 <motion.div
                   initial={{ opacity: 0, y: reduce ? 0 : 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, ease, delay: 0.05 }}
                 >
                   <Feedback
-                    q={{ ...q, options: Object.fromEntries(q.options) }}
+                    q={{ ...q, ...rv, options: Object.fromEntries(q.options) }}
                     pick={a.choice}
                     conf={a.conf ?? null}
                     letter={display}
                     reordered={reordered}
-                    topics={q.topics}
+                    topics={revealed[q.qid]?.topics}
                   />
                 </motion.div>
               )}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 // Phase 4 time savers: keyboard shortcuts, the weekly challenge, the high-yield sheet and offline packs.
@@ -82,7 +83,7 @@ test('a system can be saved for offline study and removed from Account', async (
 for (const path of ['/class', '/library/high-yield', '/practice']) {
   test(`no serious accessibility issues on ${path}`, async ({ page }) => {
     await page.goto(path);
-    await page.waitForTimeout(900);
+    await settle(page);
     const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(

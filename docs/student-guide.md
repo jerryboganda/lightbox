@@ -71,7 +71,8 @@ Shortcuts switch off while you're typing in a box, so they never get in the way 
 ## Study
 
 - **Study** (`/study`): 183 topic notes grouped into 13 systems. A topic's contents list follows you as you scroll.
-- **Compare topics** (`/study/compare`): put two to four topics side by side.
+- **Read it all** on a system page (`/study/<system>/read`): every topic in the system as one page, with the contents beside it (a strip along the top on a phone). A topic counts as read once you reach its end after a few seconds in it, and **Continue at…** takes you back to where you stopped. Highlights and notes go with each topic, as on its own page.
+- **Compare topics** (`/study/compare`): put two to four topics side by side. **Tell them apart** lists the lines in each note least like anything in the others, **Differences only** hides the lines they share, and **Quiz me on these** starts a practice quiz on the past-paper questions of all of them.
 - **Print all** on a system page: printable notes with the statuses written out. System pages also show which topics you've read and your mastery of each.
 - **Rapid review** on a system page (`/study/<system>/sheets`): one list per kind of fact (numbers, classifications, next steps, signs and MCQ traps). **Cover** hides them (only the figures on the numbers sheet) until you tap each one; **Print** gives a clean copy.
 - **Fact explorer** (`/facts`): filter all 463 facts by status, source, kind or system. Your filters are kept in the address, so you can bookmark a view.
@@ -134,11 +135,12 @@ Cards you fail come back within the same session. Tapped the wrong rating? **Bac
 Two more settings help:
 
 - **How much to remember** (**Account › Study settings**): your target recall, from 80% to 97%. Higher means more reviews. In the last 14 days before your exam it rises to at least 93% on its own.
+- **Timing tuned to you:** after about 30 cards you have reviewed again on a later day, Lightbox works out how long a first Again, Hard, Good or Easy really lasts for you and schedules new cards from that. It refreshes weekly; **Account › Study settings** says when it is in use.
 - **Read aloud:** the speaker icon on the flashcard page reads each question and then its answer, so you can revise hands-free.
 
 ## MCQs, quizzes and timed exams
 
-- **MCQ bank** (`/practice/mcq`): past-paper questions, answered blind. Before you check, say how sure you are: **Sure**, **Unsure** or **Guess**. After you answer, you see the key, the paper's answer line, the evidence and the topics to revise. The bank, quizzes and results all show the same feedback. A **disputed key** is shown as two positions (the printed key and Lightbox's blind answer) and is never scored or added to your mistakes; questions with no key in the source are unscored too. Analytics compares your confidence with your accuracy, so you learn where you're overconfident.
+- **MCQ bank** (`/practice/mcq`): past-paper questions, answered blind. Before you check, say how sure you are: **Sure**, **Unsure** or **Guess**. After you answer, you see the key, the paper's answer line, the evidence and the topics to revise. The key comes from the server when you check, so checking needs a connection; in a practice quiz an answer checked offline is saved on your device and marked once you're back online. The bank, quizzes and results all show the same feedback. A **disputed key** is shown as two positions (the printed key and Lightbox's blind answer) and is never scored or added to your mistakes; questions with no key in the source are unscored too. Analytics compares your confidence with your accuracy, so you learn where you're overconfident.
 - **Why B, not C?** After a wrong answer, ask the AI why the key beats the option you picked. It sees the review verdict and evidence, answers from the facts on that question's page and about your option, and cites them. When the key is disputed it doesn't defend it: it sets out the printed key, what the evidence supports and what to write in the exam.
 - **Mistake bank:** every wrong answer, and every right answer you only guessed, joins your mistakes. They come back after 1, 3, 7 and 21 days until you get them right. Retry them from Home or with the **Mistakes due** set in the MCQ bank.
 - **Smart 10** (on Home, Practice and the builder): ten questions picked for you: mistakes due again, then questions on your weak topics, then ones you haven't tried, then the ones you got right longest ago.
@@ -170,12 +172,14 @@ Select any text in a topic note and a toolbar appears:
 
 Tap an existing highlight to recolour it, edit its note or delete it. Keyboard users can press **Tab** right after selecting to reach the toolbar.
 
+When a content update rewords a note, your highlights find their words again (changed spacing, capitals or a lightly edited sentence). One whose words are gone waits in a small tray at the bottom left, **Highlights not found on this page**, with its quote and note: copy what you need, highlight the new words, then delete the old one.
+
 ## Your library
 
-**Library** (`/library`) collects everything you've saved. Only you can see it:
+**Library** (`/library`) collects everything you've saved. Only you can see it. Every tab has a filter box: type to narrow the list. **Select** on Bookmarks, Weak spots, Notes, Highlights and My cards ticks rows to act on together: learn them as flashcards, add them to a collection, remove the marks or delete them (pressed twice to confirm).
 
 - **Bookmarks** and **Weak spots:** set with the bookmark and flag icons on facts, topics, MCQs, images and cards.
-- **Collections:** group items around a revision theme. Share a collection with the class when it's ready. Classmates' shared collections are under **Class collections**, where you can copy them into your own library.
+- **Collections:** group items around a revision theme. Share a collection with the class when it's ready. Classmates' shared collections are under **Class collections**, where you can copy them into your own library. **Study this collection** on a collection page puts its flashcards (the facts behind its facts, topics and questions) into your deck and opens a session with them first, or starts a practice quiz on up to 20 of its past-paper questions.
 - **Notes:** your private notes, with **Highlights** grouped by page. **Turn highlights into flashcards** puts every highlighted fact on a spaced schedule in one tap.
 - **My cards:** the flashcards you made. You can edit or delete them here.
 - **History:** what you read, answered and reviewed over the last 30 days.
@@ -204,7 +208,7 @@ The timer pill sits in the bottom corner of every page.
 
 - **Sessions:** start a **25/5** or **50/10** Pomodoro. It keeps running as you move between pages. You can show the countdown in the tab title or play a soft chime when a phase ends.
 - **Daily goals:** goals for cards, MCQs and study minutes, plus an optional exam date. Until you set your own in the timer panel, they follow today's plan. Turn **Set from today's plan** back on to return to that. Study time counts itself: time on cards and questions, and reading a topic, fact or source page while you use it, with a focus session or not. A minute counted two ways counts once.
-- **Daily reminder** (**Account › Study settings**): one notification a day, at the time you choose, with the single most useful thing: your streak ending tonight, an exam milestone (60, 30, 14, 7, 3 and 1 days), the weekly challenge's last day, mistakes due, or today's plan. There's no reminder if you studied in the last two hours or have already met today's goals. On iPhone, add Lightbox to your Home Screen first.
+- **Daily reminder** (**Account › Study settings**): one notification a day, at the time you choose, with the single most useful thing: your streak ending tonight, an exam milestone (60, 30, 14, 7, 3 and 1 days), the weekly challenge's last day, mistakes due, or today's plan. There's no reminder if you studied in the last two hours or have already met today's goals. The time is on your device's clock, so it still arrives in your evening when you're abroad; days, streaks, goals and the weekly challenge stay on Pakistan time. On iPhone, add Lightbox to your Home Screen first.
 - **Analytics** (`/analytics`): your activity heatmap, mastery by system, accuracy trend, forgetting curve, confidence calibration, exam readiness with an exam-day projection, and weakest topics, each with a **Fix it** button. Each readiness part has a button that says what raises it and by about how much, with your accuracy per system, your TOACS score and one line on where you lost marks this week. With an exam date, **Your run-up to the exam** shows the phases and this week's new cards per system.
 - **Mastery:** one number per topic, from everything you do: card recall and ratings, question answers, TOACS grades, Fix-it checks, self-tests and weak marks. It starts from how sure you said you were, recent work counts more (evidence halves in weight every 30 days), and a weak topic leaves the list once you do well on it. Topic notes, the weak-topic list, Analytics, the high-yield sheet, the plan and the tutor all use the same number. In a note's **Quick check** or **Self-test**, tap **Knew it** or **Didn't** after you reveal a point: it counts too.
 

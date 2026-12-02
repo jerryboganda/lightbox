@@ -366,15 +366,32 @@ export function addHighlight(uid: number, h: Record<string, unknown>) {
   );
 }
 
-export function updateHighlight(uid: number, id: number, patch: { color?: unknown; note?: unknown }) {
+/** Colour and note; or, when the page text changed, the words it sits on now (quote with its prefix and suffix). */
+export function updateHighlight(
+  uid: number,
+  id: number,
+  patch: { color?: unknown; note?: unknown; quote?: unknown; prefix?: unknown; suffix?: unknown },
+) {
   const note = patch.note === undefined ? undefined : text(patch.note, LIMITS.hlNote, 0);
-  if (note === null || (patch.color !== undefined && !isColor(patch.color))) return false;
+  const quote = patch.quote === undefined ? undefined : text(patch.quote, LIMITS.quote);
+  if (note === null || quote === null || (patch.color !== undefined && !isColor(patch.color))) return false;
+  const ctx = (v: unknown, end: boolean) =>
+    quote === undefined ? null : typeof v === 'string' ? (end ? v.slice(-64) : v.slice(0, 64)) : '';
   return (
     db
       .prepare(
-        'UPDATE highlights SET color = COALESCE(?, color), note = COALESCE(?, note) WHERE id = ? AND user_id = ?',
+        `UPDATE highlights SET color = COALESCE(?, color), note = COALESCE(?, note), quote = COALESCE(?, quote),
+                prefix = COALESCE(?, prefix), suffix = COALESCE(?, suffix) WHERE id = ? AND user_id = ?`,
       )
-      .run((patch.color as Color | undefined) ?? null, note ?? null, id, uid).changes > 0
+      .run(
+        (patch.color as Color | undefined) ?? null,
+        note ?? null,
+        quote ?? null,
+        ctx(patch.prefix, true),
+        ctx(patch.suffix, false),
+        id,
+        uid,
+      ).changes > 0
   );
 }
 

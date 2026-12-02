@@ -1,29 +1,8 @@
 import type { APIRoute } from 'astro';
 import { learnFacts } from '../../../server/progress';
 import { topicFacts } from '../../../server/analytics';
-import { allHighlights } from '../../../server/personal';
+import { highlightFacts } from '../../../server/library';
 import { fail, readBody } from '../../../server/http';
-import { factById, topicBySlug } from '../../../lib/data';
-
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
-
-/** Facts behind the user's highlights: the fact a highlight was made on, or topic bullets that contain the quote. */
-function highlightFacts(uid: number) {
-  const ids = new Set<string>();
-  for (const h of allHighlights(uid)) {
-    if (h.factId && factById.has(h.factId)) {
-      ids.add(h.factId);
-      continue;
-    }
-    const t = topicBySlug.get(/^\/study\/[\w-]+\/([\w-]+)/.exec(h.path)?.[1] ?? '');
-    const q = squash(h.quote);
-    if (!t || q.length < 4) continue;
-    for (const s of t.sections)
-      for (const b of s.bullets)
-        if (squash(b.text).includes(q) || q.includes(squash(b.text))) b.ids.forEach((id) => ids.add(id));
-  }
-  return [...ids];
-}
 
 // { topic } | { factIds } | { from: 'highlights' } → adds those flashcards to the deck now.
 export const POST: APIRoute = async ({ request, locals }) => {

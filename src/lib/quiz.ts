@@ -115,3 +115,49 @@ const DATE = new Intl.DateTimeFormat('en-GB', {
 });
 export const when = (t: number) => DATE.format(t);
 export const dur = (ms: number) => (ms < 59_500 ? `${Math.round(ms / 1000)} s` : clock(ms / 1000));
+
+/** What a question shows once it is answered: the key and why. It stays on the server until then. */
+export interface Reveal {
+  key: string;
+  keyEvidence: string;
+  myAnswer: string;
+  confidence: string;
+  reason: string;
+  verdict: string;
+  evidence: string;
+  note: string;
+}
+type FullMcq = Reveal & {
+  qid: string;
+  paper: string;
+  file: string;
+  unit: number;
+  stem: string;
+  options: Record<string, string>;
+  notBlind: boolean;
+  notBlindReason: string;
+};
+export const revealOf = (m: Reveal): Reveal => ({
+  key: m.key,
+  keyEvidence: m.keyEvidence,
+  myAnswer: m.myAnswer,
+  confidence: m.confidence,
+  reason: m.reason,
+  verdict: m.verdict,
+  evidence: m.evidence,
+  note: m.note,
+});
+/** A question as the browser gets it before it is answered: no key, no explanation. */
+export const publicMcq = (m: FullMcq) => ({
+  qid: m.qid,
+  paper: m.paper,
+  file: m.file,
+  unit: m.unit,
+  stem: m.stem,
+  options: m.options,
+  verdict: m.verdict,
+  keyed: !!m.key,
+  notBlind: m.notBlind,
+  notBlindReason: m.notBlindReason,
+});
+export type PublicMcq = ReturnType<typeof publicMcq>;

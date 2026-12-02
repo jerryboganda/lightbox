@@ -53,7 +53,7 @@ jobs:
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
           SSH="ssh -i $HOME/.ssh/id root@$HOST"
           $SSH 'mkdir -p /opt/lightbox/data /opt/lightbox/backups && chown 1000:1000 /opt/lightbox/data /opt/lightbox/backups && test -f /opt/lightbox/.env || { echo "/opt/lightbox/.env is missing"; exit 1; }'
-          scp -i ~/.ssh/id deploy/compose.yml root@$HOST:/opt/lightbox/compose.yml
+          scp -i ~/.ssh/id deploy/compose.yml deploy/release.sh root@$HOST:/opt/lightbox/
           printf '%s' "$GHCR_TOKEN" | $SSH "docker login ghcr.io -u $ACTOR --password-stdin >/dev/null"
           # Back up the live database before anything changes; the deploy stops here if the backup cannot be written.
           $SSH 'cd /opt/lightbox || exit 1
@@ -63,6 +63,7 @@ jobs:
             else
               TAG=$(cat .tag 2>/dev/null || echo latest) docker compose run --rm -T backup node deploy/backup.mjs --once
             fi'
-          $SSH "cd /opt/lightbox && PREV=\$(cat .tag 2>/dev/null || echo latest) && TAG=$TAG docker compose pull -q && TAG=$TAG docker compose up -d --remove-orphans && \
-            for i in \$(seq 1 40); do docker exec lightbox-web node -e \"fetch('http://127.0.0.1:4321/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\" && echo $TAG > .tag && docker logout ghcr.io >/dev/null && echo deployed $TAG && exit 0; sleep 3; done; \
-            echo 'health check failed, rolling back to' \$PREV; TAG=\$PREV docker compose up -d; docker logout ghcr.io >/dev/null; exit 1"
+          # Switch to the new image, then health check and smoke test it; on failure the previous tag comes back.
+          $SSH "sh /opt/lightbox/release.sh $TAG" && status=0 || status=$?
+          $SSH 'docker logout ghcr.io >/dev/null' || true
+          exit $status

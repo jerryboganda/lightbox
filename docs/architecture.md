@@ -18,13 +18,13 @@ The middleware reads the session cookie, redirects (pages) or answers 401/403 (A
 
 | Folder | Holds |
 |---|---|
-| `src/lib` | Pure helpers shared by server and browser: `time`, `text`, `safe-path`, `page-key`, `quiz`, `streak`, `grounding`, `synonyms`. `data` and `sources` load content; `sources` is server-only. |
-| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `mistakes`, `planner` (today's plan, kept per day in `plans`), `daily` (goals that follow the plan), `learner` (mastery per topic, weak list, backlog, exam roadmap), `activity` (study time merged from every source), `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. AI: `ai` (gateway, prompts, grounding, shared answers, tutor), `viva`, `prewarm` (pre-generating shared answers), `ai-practice`. Platform: `db`, `http`, `log`, `exports`, `anki`, `gaps`. |
+| `src/lib` | Pure helpers shared by server and browser: `time`, `text`, `safe-path`, `page-key`, `quiz` (also the public and revealed halves of a question), `streak`, `grounding`, `synonyms`, `anchor` (finding a highlight's words again). `data` and `sources` load content; `sources` is server-only. |
+| `src/server` | One module per area. Study: `progress` (flashcards, attempts, Home), `exams` (quizzes, exams, TOACS, weekly challenge), `fit` (flashcard timing fitted to each student), `library` (bulk actions, studying a collection), `mistakes`, `planner` (today's plan, kept per day in `plans`), `daily` (goals that follow the plan), `learner` (mastery per topic, weak list, backlog, exam roadmap), `activity` (study time merged from every source), `pacing`, `analytics`, `streaks`, `visits`, `study`, `highyield`. People: `auth`, `profile`, `personal`, `class`, `notify`, `push`, `admin`. AI: `ai` (gateway, prompts, grounding, shared answers, tutor), `viva`, `prewarm` (pre-generating shared answers), `ai-practice`. Platform: `db`, `http`, `log` (with admin alerts), `exports`, `anki`, `gaps`. The four largest (`ai`, `admin`, `exams`, `class`) are folders of smaller modules, each behind a barrel file of the same name that keeps the public names: import from the barrel. |
 | `src/pages` | Routes and API routes. |
 | `src/components` | Astro components; React islands in `islands/`. |
 | `src/scripts` | Browser code shared by pages and islands (offline packs, review and answer queues, marks, toasts, motion). |
 | `public/sw.js` | Service worker. |
-| `deploy` | Compose file and the nightly backup. |
+| `deploy` | Compose file, the release script (switch, health check, smoke test, roll back), the smoke test, the admin notice and the nightly backup. |
 
 ## Database
 
@@ -49,11 +49,13 @@ User data references `users(id)` with `ON DELETE CASCADE`, and belongs in `/api/
 
 ## Shared definitions
 
-- **Time:** a Lightbox day is a Pakistan day. Use `dayStart`, `dayKey`, `weekStart` and `sqlDayKey` from `src/lib/time.ts`.
+- **Time:** a Lightbox day is a Pakistan day. Use `dayStart`, `dayKey`, `weekStart` and `sqlDayKey` from `src/lib/time.ts`. A student's own clock (`minuteOfDayIn` with the zone saved in their prefs) is used only for when their daily reminder arrives.
+- **Answer keys:** the browser gets `publicMcq` (no key, no explanation); the key and its evidence (`revealOf`) come back from the server once a question is answered, in the bank and in practice quizzes. Timed exams reveal at the end.
 - **Study day and streak:** `activeDays` in `src/server/streaks.ts` (reviews, answers, focus sessions of a minute or more). Home saves the freezes it spends (`liveStreak`); other views use `peekStreak`.
 - **Visits:** a page marked `data-visit` reports itself to `/api/visit` once shown, so prefetches never count.
 - **Contested keys:** `isContested` in `src/lib/quiz.ts`.
-- **Mastery and weak topics:** `topicMastery` and `weakFromModel` in `src/server/learner.ts` (`weakOnly` in analytics reads it). Nothing else ranks weak topics.
+- **Mastery and weak topics:** `topicMastery` and `weakFromModel` in `src/server/learner.ts` (`weakOnly` in analytics reads it). Nothing else ranks weak topics. `topicMastery(uid, t, { until })` gives the model as it stood at a moment; `modelCheck` uses it for the admin's calibration check.
+- **Highlights:** stored as quote with prefix and suffix, per page path; a page holding several notes marks each region with `data-hl-path`. Words that moved are found by `locate` in `src/lib/anchor.ts` and saved again where they are now.
 - **Study minutes:** `studyMinutes` in `src/server/activity.ts` (cards, answers, reading and focus sessions merged).
 
 ## Browser conventions
@@ -74,7 +76,7 @@ User data references `users(id)` with `ON DELETE CASCADE`, and belongs in `/api/
 ## Tests
 
 - **Unit** (`tests/unit`, Vitest): server modules against an in-memory database. Each file creates its own users. AI tests replace `fetch` and set `OPENCODE_API_KEY` with `vi.stubEnv`.
-- **Browser** (`tests/e2e`, Playwright): the desktop and mobile projects run one after the other against the same database, so a test makes its own data, uses different items per project when state persists, and restores any account setting it changes. `ai.spec.ts` also runs against its own mock gateway.
+- **Browser** (`tests/e2e`, Playwright): the desktop and mobile projects run one after the other against the same database, each signed in as its own admin (`e2e` and `e2e-m`, made by `setup.ts`), so a test makes its own data and uses different items per project when shared state persists. Accessibility scans wait for the page to be still with `settle` from `tests/e2e/helpers.ts`, never a fixed sleep. `ai.spec.ts` also runs against its own mock gateway. `deferred.spec.ts` also runs the post-deploy smoke test against the build.
 - CI (`.github/workflows/ci.yml`) runs every check on each pull request, and again before a deploy.
 
 ## Service worker

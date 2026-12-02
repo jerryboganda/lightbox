@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 // Practice that teaches: recall mode, fair disputed keys and the same feedback everywhere.
@@ -61,7 +62,8 @@ test('a builder link carries its topic and count, and Smart 10 starts in one tap
 });
 
 test('results say where the marks went and route on', async ({ page }) => {
-  const bank = (await (await page.request.get('/api/data/mcqs')).json()) as {
+  // Keys never reach the browser before an answer, so the test reads them from the content export.
+  const bank = JSON.parse(readFileSync('src/data/mcqs.json', 'utf8')) as {
     qid: string;
     key: string;
     options: Record<string, string>;

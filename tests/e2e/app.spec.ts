@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 // Counts come from the content export, not the tests.
@@ -85,7 +86,7 @@ for (const scheme of ['light', 'dark'] as const)
     test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(path);
-      await page.waitForTimeout(900);
+      await settle(page);
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(

@@ -24,7 +24,7 @@ export default defineConfig({
     },
     {
       name: 'mobile',
-      use: { ...devices['Pixel 7'], channel: 'chromium', storageState: 'test-results/auth.json' },
+      use: { ...devices['Pixel 7'], channel: 'chromium', storageState: 'test-results/auth-mobile.json' }, // its own account
       dependencies: ['setup'],
       testIgnore: /setup\.ts/,
     },

@@ -30,3 +30,29 @@ export const hourOfDay = (t = Date.now()) => wall(t).getUTCHours();
 export const clockTime = (t: number) => wall(t).toISOString().slice(11, 16);
 /** SQL expression for the day key of a column that holds epoch milliseconds. */
 export const sqlDayKey = (column: string) => `strftime('%Y-%m-%d', (${column} + ${TZ_OFFSET_MS}) / 1000, 'unixepoch')`;
+
+// A student's own clock, used only where their wall time matters to them (when the daily reminder arrives). Days,
+// weeks, streaks and goals stay on Pakistan time for the whole class.
+/** A real IANA zone name, such as Europe/London. */
+export const validZone = (tz: unknown): tz is string => {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const clocks = new Map<string, Intl.DateTimeFormat>();
+/** Minutes after midnight on the clock of zone `tz` (Pakistan time without one). */
+export const minuteOfDayIn = (tz: string | null | undefined, t = Date.now()) => {
+  if (!tz || tz === TIME_ZONE || !validZone(tz)) return minuteOfDay(t);
+  let f = clocks.get(tz);
+  if (!f)
+    clocks.set(
+      tz,
+      (f = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })),
+    );
+  const p = Object.fromEntries(f.formatToParts(t).map((x) => [x.type, x.value]));
+  return Number(p.hour) * 60 + Number(p.minute);
+};

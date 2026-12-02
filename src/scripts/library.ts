@@ -161,6 +161,21 @@ async function act(b: HTMLElement) {
       if (list) setTimeout(() => syncMoveButtons(list), 300);
       toast('Removed from the collection', 'ok');
     } else if (a === 'move') move(b as HTMLButtonElement, Number(b.dataset.dir));
+    else if (a === 'study-cards') {
+      // Its flashcards join the deck now, and the session opens with them first.
+      await api('/api/srs/learn', 'POST', { factIds: JSON.parse(b.dataset.facts ?? '[]') });
+      navigate(`/practice/cards?col=${id}`);
+    } else if (a === 'study-quiz') {
+      const qids = JSON.parse(b.dataset.qids ?? '[]') as string[];
+      const r = await api('/api/exams', 'POST', {
+        mode: 'quiz',
+        count: Math.min(20, qids.length),
+        title: `Collection · ${b.dataset.name ?? ''}`.slice(0, 80),
+        shuffle: true,
+        filters: { qids },
+      });
+      navigate(r.href);
+    }
   } catch (e) {
     fail(e);
   }

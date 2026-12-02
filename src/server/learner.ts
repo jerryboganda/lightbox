@@ -6,7 +6,7 @@ import { default_w, forgetting_curve, State } from 'ts-fsrs';
 import { db, now } from './db';
 import { cardByFact, facts, images, mcqById, SYSTEMS, systemOrder, topicBySlug, topics } from '../lib/data';
 import { plural } from '../lib/text';
-import { DAY, daysUntil, dayKey } from '../lib/time';
+import { DAY, dayKey, dayStart, daysUntil } from '../lib/time';
 import { factTopics, getGoals, mcqTopics, topicFacts } from './analytics';
 import { getProfile } from './profile';
 import { pageKey } from '../lib/page-key';
@@ -59,8 +59,12 @@ const stationTopics = (() => {
   };
 })();
 
-/** Mastery for every topic, from all the student's evidence. */
-export function topicMastery(uid: number, t = now()): Map<string, TopicMastery> {
+/**
+ * Mastery for every topic, from all the student's evidence. With `until`, only evidence from before that moment
+ * counts and the cards' current state is left out (it cannot be wound back): the model as it stood then.
+ */
+export function topicMastery(uid: number, t = now(), o: { until?: number } = {}): Map<string, TopicMastery> {
+  const cut = o.until ?? Number.MAX_SAFE_INTEGER;
   const conf = getProfile(uid).confidence;
   const acc = new Map<
     string,
@@ -75,9 +79,9 @@ export function topicMastery(uid: number, t = now()): Map<string, TopicMastery> 
         .prepare(
           `SELECT json_extract(config, '$.fix') slug, MAX(finished_at) at FROM exams WHERE user_id = ? AND mode = 'quiz'
            AND finished_at IS NOT NULL AND total > 0 AND score * 3 >= total * 2 AND json_extract(config, '$.fix') IS NOT NULL
-           AND COALESCE(json_extract(config, '$.own'), 1) > 0 GROUP BY slug`,
+           AND COALESCE(json_extract(config, '$.own'), 1) > 0 AND finished_at < ? GROUP BY slug`,
         )
-        .all(uid) as { slug: string; at: number }[]
+        .all(uid, cut) as { slug: string; at: number }[]
     ).map((r) => [r.slug, r.at]),
   );
   const add = (
@@ -99,7 +103,7 @@ export function topicMastery(uid: number, t = now()): Map<string, TopicMastery> 
   };
 
   // Cards: today's predicted recall of each reviewed card, plus each rating as it happened.
-  for (const r of db.prepare('SELECT fact_id, card FROM srs_cards WHERE user_id = ?').all(uid) as {
+  for (const r of (o.until ? [] : db.prepare('SELECT fact_id, card FROM srs_cards WHERE user_id = ?').all(uid)) as {
     fact_id: string;
     card: string;
   }[]) {
@@ -110,27 +114,29 @@ export function topicMastery(uid: number, t = now()): Map<string, TopicMastery> 
     if (p !== null) add(factTopics.get(r.fact_id), p, 1, last, c.state === State.Relearning ? 'lapses' : undefined);
   }
   for (const r of db
-    .prepare('SELECT fact_id, rating, reviewed_at t FROM srs_log WHERE user_id = ? AND reviewed_at >= ?')
-    .all(uid, t - 8 * HALF_LIFE * DAY) as { fact_id: string; rating: number; t: number }[])
+    .prepare(
+      'SELECT fact_id, rating, reviewed_at t FROM srs_log WHERE user_id = ? AND reviewed_at >= ? AND reviewed_at < ?',
+    )
+    .all(uid, t - 8 * HALF_LIFE * DAY, cut) as { fact_id: string; rating: number; t: number }[])
     add(factTopics.get(r.fact_id), RATING_VALUE[r.rating] ?? 0.5, 0.5, r.t, r.rating === 1 ? 'again' : undefined);
 
   // Questions: bank, recall, AI practice, quizzes and exams (TOACS separately).
   for (const a of db
     .prepare(
-      `SELECT qid, correct, created_at t FROM mcq_attempts WHERE user_id = @uid AND correct IS NOT NULL AND source IN ('bank', 'recall', 'ai') AND created_at >= @since
+      `SELECT qid, correct, created_at t FROM mcq_attempts WHERE user_id = @uid AND correct IS NOT NULL AND source IN ('bank', 'recall', 'ai') AND created_at >= @since AND created_at < @cut
        UNION ALL SELECT a.item_id, a.correct, a.answered_at FROM exam_answers a JOIN exams e ON e.id = a.exam_id
-         WHERE e.user_id = @uid AND e.mode != 'toacs' AND a.correct IS NOT NULL AND a.answered_at >= @since`,
+         WHERE e.user_id = @uid AND e.mode != 'toacs' AND a.correct IS NOT NULL AND a.answered_at >= @since AND a.answered_at < @cut`,
     )
-    .all({ uid, since: t - 8 * HALF_LIFE * DAY }) as { qid: string; correct: number; t: number }[]) {
+    .all({ uid, since: t - 8 * HALF_LIFE * DAY, cut }) as { qid: string; correct: number; t: number }[]) {
     if (!mcqById.has(a.qid)) continue;
     add(mcqTopics.get(a.qid), a.correct ? 1 : 0, 1, a.t, a.correct ? undefined : 'wrong');
   }
   for (const a of db
     .prepare(
       `SELECT a.item_id file, a.choice, a.answered_at t FROM exam_answers a JOIN exams e ON e.id = a.exam_id
-       WHERE e.user_id = ? AND e.mode = 'toacs' AND a.choice IN ('got', 'partial', 'missed') AND a.answered_at IS NOT NULL`,
+       WHERE e.user_id = ? AND e.mode = 'toacs' AND a.choice IN ('got', 'partial', 'missed') AND a.answered_at < ?`,
     )
-    .all(uid) as { file: string; choice: string; t: number }[])
+    .all(uid, cut) as { file: string; choice: string; t: number }[])
     add(
       stationTopics(a.file),
       a.choice === 'got' ? 1 : a.choice === 'partial' ? 0.5 : 0,
@@ -141,15 +147,17 @@ export function topicMastery(uid: number, t = now()): Map<string, TopicMastery> 
 
   // Fix-it checks, self-tests and weak marks.
   for (const [slug, at] of fixed) add([slug], 1, 3, at);
-  for (const s of db.prepare('SELECT fact_id, knew, at FROM self_tests WHERE user_id = ?').all(uid) as {
+  for (const s of db.prepare('SELECT fact_id, knew, at FROM self_tests WHERE user_id = ? AND at < ?').all(uid, cut) as {
     fact_id: string;
     knew: number;
     at: number;
   }[])
     add(factTopics.get(s.fact_id), s.knew ? 1 : 0, 0.7, s.at, s.knew ? undefined : 'missed');
   for (const m of db
-    .prepare("SELECT item_type, item_id, created_at t FROM marks WHERE user_id = ? AND kind = 'weak'")
-    .all(uid) as { item_type: string; item_id: string; t: number }[])
+    .prepare(
+      "SELECT item_type, item_id, created_at t FROM marks WHERE user_id = ? AND kind = 'weak' AND created_at < ?",
+    )
+    .all(uid, cut) as { item_type: string; item_id: string; t: number }[])
     add(
       m.item_type === 'topic'
         ? topicFacts.has(m.item_id)
@@ -293,5 +301,82 @@ export function roadmap(uid: number, t = now()) {
     ],
     weekly,
     newThisWeek: weekly.reduce((n, w) => n + w.target, 0),
+  };
+}
+
+const BINS = [0, 0.2, 0.4, 0.6, 0.8, 1.0001];
+/**
+ * Admin check: does the model predict what students answer next better than plain accuracy does? For each past-paper
+ * answer in the last `days` days (the most recent `maxDays` student-days of them), the model as it stood at the start
+ * of that day predicts the chance of a right answer from the question's topics; plain accuracy is the share of the
+ * student's earlier answers on those topics they got right (their overall share without any, then one half). The class
+ * average is the floor to beat. Lower Brier scores are better; the bins show how well the model's chances hold up.
+ */
+export function modelCheck(o: { days?: number; maxDays?: number } = {}) {
+  const t = now(),
+    since = t - (o.days ?? 60) * DAY,
+    maxDays = o.maxDays ?? 150;
+  const rows = (
+    db
+      .prepare(
+        "SELECT user_id uid, qid, correct, created_at t FROM mcq_attempts WHERE correct IS NOT NULL AND source IN ('bank', 'quiz', 'exam') ORDER BY created_at, id",
+      )
+      .all() as { uid: number; qid: string; correct: number; t: number }[]
+  ).filter((r) => mcqTopics.get(r.qid)?.length);
+  // Plain accuracy from everything before each answer.
+  const seen = new Map<string, [number, number]>();
+  const plain = rows.map((r) => {
+    const slugs = mcqTopics.get(r.qid)!;
+    let right = 0,
+      n = 0;
+    for (const s of slugs) {
+      const [a, b] = seen.get(`${r.uid}|${s}`) ?? [0, 0];
+      right += a;
+      n += b;
+    }
+    const [ar, an] = seen.get(`${r.uid}|*`) ?? [0, 0];
+    for (const k of [...slugs.map((s) => `${r.uid}|${s}`), `${r.uid}|*`]) {
+      const v = seen.get(k) ?? [0, 0];
+      seen.set(k, [v[0] + r.correct, v[1] + 1]);
+    }
+    return n ? right / n : an ? ar / an : 0.5;
+  });
+  // The model as of the start of each student-day, most recent days first.
+  const days = new Map<string, number[]>();
+  rows.forEach((r, i) => {
+    if (r.t < since) return;
+    const k = `${r.uid}|${dayStart(r.t)}`;
+    (days.get(k) ?? days.set(k, []).get(k)!).push(i);
+  });
+  const picked = [...days].sort((a, b) => Number(b[0].split('|')[1]) - Number(a[0].split('|')[1])).slice(0, maxDays);
+  const scored: { i: number; model: number }[] = [];
+  for (const [k, idx] of picked) {
+    const [uid, d] = k.split('|').map(Number);
+    const m = topicMastery(uid, d, { until: d });
+    for (const i of idx) {
+      const slugs = mcqTopics.get(rows[i].qid)!;
+      scored.push({ i, model: slugs.reduce((a, s) => a + (m.get(s)?.mastery ?? 0.5), 0) / slugs.length });
+    }
+  }
+  const n = scored.length,
+    base = n ? scored.reduce((a, x) => a + rows[x.i].correct, 0) / n : 0;
+  const brier = (p: (x: (typeof scored)[number]) => number) =>
+    n ? Math.round((scored.reduce((a, x) => a + (p(x) - rows[x.i].correct) ** 2, 0) / n) * 1000) / 1000 : 0;
+  return {
+    answers: n,
+    students: new Set(scored.map((x) => rows[x.i].uid)).size,
+    brier: { model: brier((x) => x.model), plain: brier((x) => plain[x.i]), base: brier(() => base) },
+    bins: BINS.slice(0, -1).map((from, b) => {
+      const inBin = scored.filter((x) => x.model >= from && x.model < BINS[b + 1]);
+      const avg = (f: (x: (typeof scored)[number]) => number) =>
+        inBin.length ? Math.round((inBin.reduce((a, x) => a + f(x), 0) / inBin.length) * 100) / 100 : null;
+      return {
+        from,
+        to: Math.min(1, BINS[b + 1]),
+        n: inBin.length,
+        predicted: avg((x) => x.model),
+        observed: avg((x) => rows[x.i].correct),
+      };
+    }),
   };
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 // Every test makes its own sessions, so the desktop and mobile runs share one database safely.
@@ -175,10 +176,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     const scan = async (path: string, act?: () => Promise<void>) => {
       await page.goto(path);
-      await page.waitForTimeout(900);
+      await settle(page);
       if (act) {
         await act();
-        await page.waitForTimeout(500);
+        await settle(page);
       }
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');

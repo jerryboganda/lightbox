@@ -75,6 +75,17 @@ const marked = await Promise.all(
   markedAll.filter((i) => !type || i.type === type).map(async (info) => ({ info, thumb: await thumb(info.image) })),
 );
 
+// Filter and bulk actions: every tab but History can be filtered; these can also be selected in bulk.
+const BULK: Record<string, string> = {
+  bookmarks: 'bookmarks',
+  weak: 'weak spots',
+  notes: 'notes',
+  highlights: 'highlights',
+  cards: 'cards',
+};
+const tabLabel = TABS.find(([k]) => k === tab)![1].toLowerCase();
+const myCols = tab === 'bookmarks' || tab === 'weak' ? listCollections(uid) : [];
+
 // Collections
 const cols =
   tab === 'collections'
@@ -231,7 +242,85 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
     ))}
   </nav>
 
-  <div class="mt-5" data-no-highlight>
+  <div class="mt-5" data-no-highlight data-libtab={tab}>
+    {tab !== 'history' && counts[tab] > 0 && (
+      <div class="libbar reveal" style="--i:2">
+        <label class="libq">
+          <Icon name="Search" size={15} class="text-faint" />
+          <span class="sr-only">Filter {tabLabel}</span>
+          <input
+            type="search"
+            class="field"
+            placeholder={`Filter ${tabLabel}`}
+            data-lib-q
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+        </label>
+        {BULK[tab] && (
+          <button type="button" class="btn btn-sm" data-bulk-toggle aria-pressed="false">
+            <Icon name="ListChecks" size={15} />
+            Select
+          </button>
+        )}
+        <p class="w-full text-sm text-muted" data-lib-none role="status" hidden>
+          Nothing here matches.{' '}
+          <button type="button" class="font-medium underline" data-lib-clear>
+            Clear the filter
+          </button>
+        </p>
+      </div>
+    )}
+    {BULK[tab] && (
+      <div class="bulkbar" data-bulkbar role="region" aria-label={`Selected ${BULK[tab]}`} hidden>
+        <span class="num text-sm" data-bulk-n aria-live="polite">
+          0 selected
+        </span>
+        <button type="button" class="btn btn-sm btn-ghost" data-bulk-all>
+          Select all
+        </button>
+        <span class="ml-auto" />
+        {(tab === 'bookmarks' || tab === 'weak' || tab === 'highlights') && (
+          <button type="button" class="btn btn-sm" data-bulk={tab === 'highlights' ? 'learn-highlights' : 'learn'}>
+            <Icon name="Layers" size={15} />
+            Learn as flashcards
+          </button>
+        )}
+        {myCols.length > 0 && (
+          <span class="flex items-center gap-1">
+            <select class="field !h-8 !w-auto text-sm" data-bulk-col aria-label="Collection">
+              {myCols.map((c) => (
+                <option value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <button type="button" class="btn btn-sm" data-bulk="collect">
+              <Icon name="FolderPlus" size={15} />
+              Add
+            </button>
+          </span>
+        )}
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost text-bad"
+          data-bulk={
+            tab === 'bookmarks' || tab === 'weak'
+              ? 'unmark'
+              : tab === 'notes'
+                ? 'delete-notes'
+                : tab === 'highlights'
+                  ? 'delete-highlights'
+                  : 'delete-cards'
+          }
+          data-kind={tab === 'weak' ? 'weak' : 'bookmark'}
+        >
+          <Icon name="Trash2" size={15} />
+          {tab === 'bookmarks' ? 'Remove bookmarks' : tab === 'weak' ? 'Remove weak marks' : 'Delete'}
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" data-bulk-toggle>
+          Done
+        </button>
+      </div>
+    )}
     {(tab === 'bookmarks' || tab === 'weak') && (
       <section aria-label={tab === 'weak' ? 'Weak spots' : 'Bookmarks'}>
         {markedAll.length > 0 && (
@@ -478,7 +567,7 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
               </h2>
               <ul class="panel mt-2 divide-y divide-line overflow-hidden" data-list>
                 {list.map((h) => (
-                  <li class="hlrow" data-row data-color={h.color}>
+                  <li class="hlrow" data-row data-hl={h.id} data-color={h.color}>
                     <span class="hlbar" aria-hidden="true"></span>
                     <div class="min-w-0 flex-1">
                       <blockquote class="longform">
@@ -786,6 +875,7 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
 
 <script>
   import '../../scripts/library';
+  import '../../scripts/library-bulk';
   function hlLearn() {
     const b = document.querySelector<HTMLButtonElement>('[data-hl-learn]'),
       msg = document.querySelector<HTMLElement>('[data-hl-learn-msg]');
@@ -902,6 +992,67 @@ const days = (tab === 'history' ? history(uid) : []).map((d) => {
     background: var(--glow);
     color: var(--accent);
     border: 1px solid color-mix(in oklab, var(--accent) 25%, transparent);
+  }
+  .libbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .libq {
+    position: relative;
+    flex: 1 1 14rem;
+    max-width: 24rem;
+  }
+  .libq :global(svg) {
+    position: absolute;
+    left: 0.7rem;
+    top: 50%;
+    translate: 0 -50%;
+    pointer-events: none;
+  }
+  .libq .field {
+    height: 2.25rem;
+    padding-left: 2.1rem;
+  }
+  .bulkbar {
+    position: sticky;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    z-index: 15;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--panel) 92%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 24px -12px color-mix(in oklab, var(--ink) 30%, transparent);
+  }
+  .bulkbar[hidden] {
+    display: none;
+  }
+  :global([data-selecting] .bsel) {
+    display: grid;
+  }
+  :global(.bsel) {
+    display: none;
+    place-items: center;
+    flex: none;
+    width: 1.75rem;
+    min-height: 1.75rem;
+    align-self: center;
+  }
+  :global(.bsel input) {
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--accent);
+  }
+  :global([data-selecting] [data-row]:has(.bsel input:checked)) {
+    background: color-mix(in oklab, var(--accent) 7%, transparent);
   }
   .colgrid {
     display: grid;

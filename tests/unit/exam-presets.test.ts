@@ -133,7 +133,7 @@ describe('disputed keys', () => {
     const { finish } = await import('../../src/server/exams');
     const uid = await user('disputed-a');
     const r = recordAttempt(uid, 'FEB2025-Q14', 'C');
-    expect(r).toMatchObject({ correct: null, key: 'D' });
+    expect(r).toMatchObject({ correct: null, reveal: { key: 'D' } });
     expect(db.prepare('SELECT 1 FROM mistakes WHERE user_id = ? AND qid = ?').get(uid, 'FEB2025-Q14')).toBeUndefined();
     const id = createExam(
       uid,

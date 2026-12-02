@@ -1,10 +1,13 @@
 // Floating toolbar on text selected inside #main: highlight, ask AI, note, flashcard, copy with source, search.
-// Highlights are stored as quote + prefix/suffix and re-painted as <mark class="lb-hl"> on every page load.
+// Highlights are stored as quote + prefix/suffix and re-painted as <mark class="lb-hl"> on every page load. A page
+// that holds several notes (the system reader) marks each with data-hl-path, and highlights belong to that note.
+// Words that moved in a content update are found again (src/lib/anchor.ts); ones that cannot be found wait in a tray.
 // Mounted once in App.astro with transition:persist, so listeners live for the whole session.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { navigate } from 'astro:transitions/client';
-import { Copy, Flag, Layers, Search, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
+import { Copy, Flag, Highlighter as HlIcon, Layers, Search, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
+import { locate } from '../../lib/anchor';
 import { toast } from '../../scripts/toast';
 import { askPrompt, stashAsk } from '../../lib/askAi';
 import { reduced } from '../../scripts/motion';
@@ -22,6 +25,7 @@ type Hl = {
   color: Color;
   note: string;
   factId: string | null;
+  path: string;
 };
 type Sel = {
   start: number;
@@ -32,6 +36,8 @@ type Sel = {
   factId: string | null;
   section: string | null;
   phone: boolean;
+  path: string;
+  root: HTMLElement;
 };
 type Src = {
   id: string;
@@ -54,6 +60,24 @@ const elOf = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement);
 const isPhone = () => matchMedia('(max-width: 767px), (pointer: coarse)').matches;
 const blocked = () => !!document.querySelector('[aria-modal="true"], dialog[open]');
 const marksOf = (id: number | string) => [...document.querySelectorAll<HTMLElement>(`mark.lb-hl[data-hl-id="${id}"]`)];
+
+/** Where highlights live: the whole page, or one region per note when the page holds several. */
+type Scope = { root: HTMLElement; path: string };
+function scopes(): Scope[] {
+  const main = mainEl();
+  if (!main) return [];
+  const parts = [...main.querySelectorAll<HTMLElement>('[data-hl-path]')];
+  return parts.length
+    ? parts.map((root) => ({ root, path: root.dataset.hlPath! }))
+    : [{ root: main, path: location.pathname }];
+}
+function scopeOf(n: Node): Scope | null {
+  const main = mainEl();
+  if (!main?.contains(n)) return null;
+  const part = elOf(n)?.closest<HTMLElement>('[data-hl-path]');
+  if (part) return { root: part, path: part.dataset.hlPath! };
+  return main.querySelector('[data-hl-path]') ? null : { root: main, path: location.pathname };
+}
 
 function stream(root: HTMLElement) {
   const nodes: Text[] = [],
@@ -83,22 +107,6 @@ function offsetAt(s: ReturnType<typeof stream>, node: Node, off: number) {
   r.setStart(node, off);
   for (let k = 0; k < s.nodes.length; k++) if (r.comparePoint(s.nodes[k], 0) >= 0) return s.starts[k];
   return s.text.length;
-}
-
-// Best occurrence of the quote: the one whose surroundings match the saved prefix/suffix the furthest.
-function locate(text: string, h: Pick<Hl, 'quote' | 'prefix' | 'suffix'>) {
-  let best = -1,
-    score = -1;
-  for (let i = text.indexOf(h.quote); i >= 0; i = text.indexOf(h.quote, i + 1)) {
-    let sc = 0;
-    for (let k = 1; k <= h.prefix.length && text[i - k] === h.prefix[h.prefix.length - k]; k++) sc++;
-    for (let k = 0, e = i + h.quote.length; k < h.suffix.length && text[e + k] === h.suffix[k]; k++) sc++;
-    if (sc > score) {
-      score = sc;
-      best = i;
-    }
-  }
-  return best;
 }
 
 function wrap(root: HTMLElement, start: number, end: number, id: number | string, color: Color) {
@@ -155,10 +163,12 @@ const factSource = (id: string) => {
 };
 
 function capture(): Sel | null {
-  const root = mainEl(),
-    sel = getSelection();
-  if (!root || !sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const r = sel.getRangeAt(0);
+  const scope = scopeOf(r.startContainer);
+  if (!scope) return null;
+  const root = scope.root;
   if (
     !root.contains(r.startContainer) ||
     !root.contains(r.endContainer) ||
@@ -196,12 +206,14 @@ function capture(): Sel | null {
     factId,
     section,
     phone: isPhone(),
+    path: scope.path,
+    root,
   };
 }
 
 // What a selection can be reported against: its fact, else the topic note or fact page it sits on.
 function reportable(s: Sel): ReportTarget | null {
-  const [, a, b, c] = location.pathname.split('/');
+  const [, a, b, c] = s.path.split('/');
   const id = s.factId ?? (a === 'facts' && b && !c ? decodeURIComponent(b) : null);
   return id
     ? { itemType: 'fact', itemId: id }
@@ -234,6 +246,8 @@ function Highlighter() {
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState('');
   const [report, setReport] = useState<ReportTarget | null>(null);
+  const [lost, setLost] = useState<Hl[]>([]); // saved highlights whose words are no longer on the page
+  const [tray, setTray] = useState(false);
   const hls = useRef(new Map<number, Hl>());
   const selRef = useRef<Sel | null>(null);
   const bar = useRef<HTMLDivElement>(null),
@@ -246,24 +260,46 @@ function Highlighter() {
   selRef.current = sel;
   const rm = typeof document !== 'undefined' && reduced();
 
-  // Paint saved highlights on each page.
+  // Paint saved highlights on each page. Words that moved are found again and saved where they are now.
   const apply = useCallback(async () => {
-    const root = mainEl();
-    if (!root || applied.has(root)) return;
-    applied.add(root);
-    let list: Hl[] = [];
-    try {
-      const r = await fetch(`/api/highlights?path=${encodeURIComponent(location.pathname)}`);
-      if (r.ok) list = await r.json();
-    } catch {}
-    if (root !== mainEl() || !list.length) return;
-    const text = stream(root).text;
-    for (const h of list) {
-      const i = locate(text, h);
-      if (i < 0) continue;
-      wrap(root, i, i + h.quote.length, h.id, h.color);
-      hls.current.set(h.id, h);
-      decorate(h.id, h.note);
+    const all = scopes(),
+      fresh = all.filter((s) => !applied.has(s.root));
+    if (!fresh.length) return;
+    if (fresh.length === all.length) setLost([]); // a new page
+    for (const { root, path } of fresh) {
+      applied.add(root);
+      let list: Omit<Hl, 'path'>[] = [];
+      try {
+        const r = await fetch(`/api/highlights?path=${encodeURIComponent(path)}`);
+        if (r.ok) list = await r.json();
+      } catch {}
+      if (!root.isConnected || !list.length) continue;
+      const text = stream(root).text,
+        missing: Hl[] = [];
+      for (const saved of list) {
+        const h = { ...saved, path },
+          at = locate(text, h);
+        if (!at) {
+          missing.push(h);
+          continue;
+        }
+        wrap(root, at.start, at.end, h.id, h.color);
+        if (!at.exact) {
+          Object.assign(h, {
+            quote: text.slice(at.start, at.end),
+            prefix: text.slice(Math.max(0, at.start - CTX), at.start),
+            suffix: text.slice(at.end, at.end + CTX),
+          });
+          fetch('/api/highlights', {
+            method: 'PATCH',
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ id: h.id, quote: h.quote, prefix: h.prefix, suffix: h.suffix }),
+          }).catch(() => {});
+        }
+        hls.current.set(h.id, h);
+        decorate(h.id, h.note);
+      }
+      if (missing.length) setLost((l) => [...l, ...missing]);
     }
     const want = location.hash.match(/^#hl-(\d+)$/)?.[1];
     const m = want && marksOf(want)[0];
@@ -466,8 +502,8 @@ function Highlighter() {
 
   const create = async (color: Color) => {
     const s = selRef.current,
-      root = mainEl();
-    if (!s || !root) return null;
+      root = s?.root;
+    if (!s || !root?.isConnected) return null;
     lastColor.current = color;
     const tmp = `t${Date.now()}`;
     const ms = wrap(root, s.start, s.end, tmp, color);
@@ -478,7 +514,7 @@ function Highlighter() {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify({
-          path: location.pathname,
+          path: s.path,
           quote: s.quote,
           prefix: s.prefix,
           suffix: s.suffix,
@@ -497,6 +533,7 @@ function Highlighter() {
         color,
         note: '',
         factId: s.factId,
+        path: s.path,
       });
       decorate(id, '');
       setLive(`Highlighted in ${color}.`);
@@ -523,7 +560,7 @@ function Highlighter() {
     if (!s) return;
     clearSel();
     cardDirty.current = false;
-    setCard({ front: s.quote, back: '', factId: s.factId, path: location.pathname, loading: !!s.factId });
+    setCard({ front: s.quote, back: '', factId: s.factId, path: s.path, loading: !!s.factId });
     if (s.factId)
       factSource(s.factId).then((src) =>
         setCard((c) => c && { ...c, back: c.back || src?.fact || '', loading: false }),
@@ -535,7 +572,7 @@ function Highlighter() {
     if (!s) return;
     const src = s.factId ? await factSource(s.factId) : null;
     const cite = src ? ` · ${src.id}, ${src.file} p${src.unit}` : s.factId ? ` · ${s.factId}` : '';
-    const out = `“${s.quote}”\n— ${document.title}${cite}\n${location.origin}${location.pathname}`;
+    const out = `“${s.quote}”\n— ${document.title}${cite}\n${location.origin}${s.path}`;
     try {
       await navigator.clipboard.writeText(out);
       toast('Copied with its source', 'ok');
@@ -558,10 +595,10 @@ function Highlighter() {
     if (!s) return;
     clearSel();
     const src = s.factId ? await factSource(s.factId) : null;
-    const [, a, , c] = location.pathname.split('/');
+    const [, a, , c] = s.path.split('/');
     const onTopic = a === 'study' && !!c && c !== 'print';
     const slug = onTopic ? decodeURIComponent(c) : (src?.topic?.slug ?? null);
-    const topic = onTopic ? mainEl()?.querySelector('h1')?.textContent?.trim() : src?.topic?.title;
+    const topic = onTopic ? s.root.querySelector('h1, h2')?.textContent?.trim() : src?.topic?.title;
     const q = askPrompt({
       quote: s.quote,
       topic,
@@ -628,10 +665,10 @@ function Highlighter() {
     const r = await fetch(`/api/highlights?id=${h.id}`, { method: 'DELETE' }).catch(() => null);
     // Puts a highlight back on the page under its (possibly new) id.
     const rewrap = (x: Hl) => {
-      const root = mainEl(),
-        i = root ? locate(stream(root).text, x) : -1;
-      if (!root || i < 0) return;
-      wrap(root, i, i + x.quote.length, x.id, x.color);
+      const root = scopes().find((s) => s.path === x.path)?.root,
+        at = root ? locate(stream(root).text, x) : null;
+      if (!root || !at) return;
+      wrap(root, at.start, at.end, x.id, x.color);
       hls.current.set(x.id, x);
       decorate(x.id, x.note);
     };
@@ -644,7 +681,7 @@ function Highlighter() {
             method: 'POST',
             headers: JSON_HEADERS,
             body: JSON.stringify({
-              path: location.pathname,
+              path: h.path,
               quote: h.quote,
               prefix: h.prefix,
               suffix: h.suffix,
@@ -696,6 +733,21 @@ function Highlighter() {
           : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length;
     e.preventDefault();
     bs[n]?.focus();
+  };
+
+  const copyLost = async (x: Hl) => {
+    try {
+      await navigator.clipboard.writeText(x.note ? `“${x.quote}”\n${x.note}` : x.quote);
+      toast('Copied', 'ok');
+    } catch {
+      toast("Couldn't copy. Your browser blocked the clipboard.", 'bad');
+    }
+  };
+  const dropLost = async (x: Hl) => {
+    const r = await fetch(`/api/highlights?id=${x.id}`, { method: 'DELETE' }).catch(() => null);
+    if (!r?.ok) return toast("Couldn't delete it. Try again.", 'bad');
+    setLost((l) => l.filter((y) => y.id !== x.id));
+    toast('Highlight deleted', 'ok');
   };
 
   const reportSel = () => {
@@ -915,6 +967,40 @@ function Highlighter() {
         )}
       </dialog>
       <ReportDialog target={report} onClose={() => setReport(null)} />
+      {lost.length > 0 && (
+        <div className="lb-hltray">
+          <button type="button" className="lb-hltray-btn" aria-expanded={tray} onClick={() => setTray((t) => !t)}>
+            <HlIcon size={15} />
+            {lost.length} highlight{lost.length === 1 ? '' : 's'} not found on this page
+          </button>
+          {tray && (
+            <div className="lb-hltray-panel" role="region" aria-label="Highlights not found on this page">
+              <p className="text-sm text-muted">
+                The note changed since you made {lost.length === 1 ? 'this' : 'these'}. Copy what you need, select the
+                new words to highlight them again, then delete the old one.
+              </p>
+              <ul>
+                {lost.map((x) => (
+                  <li key={x.id} data-color={x.color}>
+                    <blockquote className="longform">{x.quote}</blockquote>
+                    {x.note && <p className="text-sm text-muted">{x.note}</p>}
+                    <div className="flex gap-1">
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => copyLost(x)}>
+                        <Copy size={14} />
+                        Copy
+                      </button>
+                      <button type="button" className="btn btn-sm btn-ghost text-bad" onClick={() => dropLost(x)}>
+                        <Trash2 size={14} />
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
       <div className="sr-only" aria-live="polite">
         {live}
       </div>

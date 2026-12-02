@@ -14,6 +14,10 @@ export interface Profile {
 }
 export interface Prefs {
   remindAt?: number;
+  /** The device's time zone (IANA name), so the reminder arrives at the student's own clock time. */
+  tz?: string;
+  /** Flashcard timing fitted to this student (src/server/fit.ts): FSRS w[0..3], from n first reviews, at a time. */
+  fsrs?: { w: number[]; n: number; at: number };
   freezes?: number;
   freezeUsed?: string[];
   freezeEarned?: number;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import { readFileSync } from 'node:fs';
 // Counts come from the content export, not the tests.
 const stats = JSON.parse(readFileSync('src/data/stats.json', 'utf8')) as {
@@ -113,9 +114,9 @@ test('the study page deck menu hydrates without a mismatch', async ({ page }) =>
 test('download my data as JSON from the account page', async ({ page }) => {
   await page.goto('/account');
   const file = await save(page, () => page.getByRole('link', { name: 'Download my data' }).click());
-  expect(file.name).toMatch(/^lightbox-e2e-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(file.name).toMatch(/^lightbox-e2e(-m)?-\d{4}-\d{2}-\d{2}\.json$/);
   const data = JSON.parse(file.body.toString('utf8'));
-  expect(data.profile.username).toBe('e2e');
+  expect(data.profile.username).toMatch(/^e2e(-m)?$/);
   expect(Object.keys(data)).toEqual(
     expect.arrayContaining([
       'marks',
@@ -163,7 +164,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(path);
       await openExport(page, trigger);
-      await page.waitForTimeout(500);
+      await settle(page);
       const r = await new AxeBuilder({ page }).include('dialog[open]').analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(
@@ -181,7 +182,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of ['/library', '/study', '/account']) {
       await page.goto(path);
-      await page.waitForTimeout(900);
+      await settle(page);
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(

@@ -444,3 +444,53 @@ dialog.lb-dialog::backdrop {
   color: var(--bad) !important;
   background: color-mix(in oklab, var(--bad) 12%, transparent) !important;
 }
+
+/* Highlights whose words are no longer on the page (the note changed): a small tray, bottom left. */
+.lb-hltray {
+  position: fixed;
+  z-index: 40;
+  left: max(1rem, env(safe-area-inset-left));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  max-width: min(26rem, calc(100vw - 2rem));
+}
+@media (max-width: 767px) {
+  .lb-hltray {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom)); /* above the tab bar */
+  }
+}
+.lb-hltray-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 0.8rem;
+  box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
+}
+.lb-hltray-panel {
+  margin-top: 0.5rem;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.55);
+}
+.lb-hltray-panel ul {
+  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.lb-hltray-panel li {
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid var(--hl-amber, var(--signal));
+  border-radius: 8px;
+  background: var(--sunk);
+}
+.lb-hltray-panel blockquote {
+  font-size: 0.875rem;
+}

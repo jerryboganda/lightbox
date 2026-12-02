@@ -156,11 +156,11 @@ describe('exam sessions', () => {
     const uid = await user('practiser');
     const id = createExam(uid, build({ count: 3, filters: { status: ['keyed'] } })) as number;
     const q = mcqByQid.get(itemsOf(own(uid, id)!)[0].q)!;
-    expect(playerItems(own(uid, id)!)[0]).toHaveProperty('key', q.key);
+    expect(playerItems(own(uid, id)!)[0]).not.toHaveProperty('reveal');
     expect(saveAnswer(uid, id, { item: q.qid, choice: q.key, ms: 3000 })).toMatchObject({
       ok: true,
       correct: 1,
-      key: q.key,
+      reveal: { key: q.key },
       topics: expect.any(Array),
     });
     expect(

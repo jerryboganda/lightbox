@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 // Personal layer: marks, highlights, user cards, notes, collections and the library.
@@ -322,7 +323,7 @@ for (const scheme of ['light', 'dark'] as const) {
       '/library/c/999999',
     ]) {
       await page.goto(path);
-      await page.waitForTimeout(900);
+      await settle(page);
       await noHorizontalScroll(page);
       const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -344,12 +345,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await hydrated(page, 'Highlighter');
     await select(page, '#main .point p', 0, 20);
     await expect(page.getByRole('toolbar', { name: 'Selection tools' })).toBeVisible();
-    await page.waitForTimeout(400); // let the entrance animation settle before measuring contrast
+    await settle(page);
     let r = await new AxeBuilder({ page }).include('.lb-hlbar').analyze();
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await page.getByRole('button', { name: 'Make a flashcard' }).click();
     await expect(page.getByRole('dialog', { name: 'New flashcard' })).toBeVisible();
-    await page.waitForTimeout(600);
+    await settle(page);
     r = await new AxeBuilder({ page }).include('dialog.lb-dialog').analyze();
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
     await page.keyboard.press('Escape');

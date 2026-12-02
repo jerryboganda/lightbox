@@ -4,11 +4,12 @@ import { cardByFact, cards, facts, mcqById } from '../lib/data';
 import { daysUntil, DAY, dayKey, dayStart } from '../lib/time';
 import { factTopics, getGoals, questionTopics, topicFacts } from './analytics';
 import { trackMistake } from './mistakes';
-import { isContested } from '../lib/quiz';
+import { isContested, revealOf } from '../lib/quiz';
 import { DEFAULT_NEW, pacing } from './pacing';
 import { getProfile, retentionFor } from './profile';
 import { askedFacts, questionFacts } from './qlinks';
 import { recallOf } from './learner';
+import { memoryOf, paramsWith } from './fit';
 import { activeDays, liveStreak, STUDY_WINDOW } from './streaks';
 
 export const NEW_PER_DAY = DEFAULT_NEW; // without an exam date; pacing.ts sets it from the exam date otherwise
@@ -16,12 +17,13 @@ export const NEW_PER_DAY = DEFAULT_NEW; // without an exam date; pacing.ts sets 
 export const LEECH = 4;
 export type Confidence = 'sure' | 'unsure' | 'guess';
 export const CONFIDENCE: readonly Confidence[] = ['sure', 'unsure', 'guess'];
-// One scheduler per desired retention (the user's setting, raised near the exam).
-const schedulers = new Map<number, FSRS>();
-const schedulerFor = (r: number) => {
-  const k = Math.round(r * 100) / 100;
-  let s = schedulers.get(k);
-  if (!s) schedulers.set(k, (s = fsrs({ request_retention: k, enable_fuzz: true })));
+// One scheduler per desired retention (the user's setting, raised near the exam) and fitted timing (src/server/fit.ts).
+const schedulers = new Map<string, FSRS>();
+const schedulerFor = (r: number, w4: number[]) => {
+  const k = Math.round(r * 100) / 100,
+    key = `${k}|${w4.join(',')}`;
+  let s = schedulers.get(key);
+  if (!s) schedulers.set(key, (s = fsrs({ request_retention: k, enable_fuzz: true, w: paramsWith(w4) })));
   return s;
 };
 
@@ -56,13 +58,20 @@ const userCardNum = (id: string) => (/^U[1-9]\d{0,12}$/.test(id) ? Number(id.sli
 /** Puts the items matching `first` ahead of the rest, keeping each group's order. */
 const lead = <T>(xs: T[], first: (x: T) => boolean) => [...xs.filter(first), ...xs.filter((x) => !first(x))];
 
-// focus.topic / focus.system put that topic's or system's cards first (planner and "Learn this topic" sessions).
-export function srsQueue(userId: number, focus: { topic?: string | null; system?: string | null } = {}) {
+// focus.topic / focus.system / focus.facts put those cards first (planner, "Learn this topic", a collection).
+export function srsQueue(
+  userId: number,
+  focus: { topic?: string | null; system?: string | null; facts?: string[] | null } = {},
+) {
   const mine = db
     .prepare('SELECT id, front, back, fact_id factId, path FROM user_cards WHERE user_id = ? ORDER BY id')
     .all(userId) as { id: number; front: string; back: string; factId: string | null; path: string | null }[];
   const own = new Map(mine.map((c) => [`U${c.id}`, c]));
-  const inTopic = focus.topic ? new Set(topicFacts.get(focus.topic) ?? []) : null;
+  const inTopic = focus.facts?.length
+    ? new Set(focus.facts)
+    : focus.topic
+      ? new Set(topicFacts.get(focus.topic) ?? [])
+      : null;
   const wanted = (id: string) =>
     inTopic ? inTopic.has(id) : focus.system ? factSystem.get(id) === focus.system : false;
   const sib = (id: string) => factPage.get(own.get(id)?.factId ?? id) ?? id;
@@ -151,6 +160,7 @@ export function srsQueue(userId: number, focus: { topic?: string | null; system?
     remainingNew: unseen.length,
     custom,
     retention: retentionFor(userId, examDays),
+    memory: memoryOf(userId),
     pace,
     leech: LEECH,
   };
@@ -173,7 +183,7 @@ export function srsReview(
       { card: string } | undefined;
     const at = new Date(Math.min(Math.max(reviewedAt, now() - 7 * DAY), now())); // offline syncs may be days late; older stamps would only fake streaks
     const prev = row ? revive(row.card) : createEmptyCard(at);
-    const { card } = schedulerFor(retentionFor(userId)).next(prev, at, rating);
+    const { card } = schedulerFor(retentionFor(userId), memoryOf(userId)).next(prev, at, rating);
     const leeched = card.lapses >= LEECH && prev.lapses < LEECH;
     db.prepare(
       `INSERT INTO srs_cards (user_id, fact_id, card, due, introduced) VALUES (?, ?, ?, ?, ?)
@@ -283,7 +293,7 @@ export function recordAttempt(
   ).run(userId, qid, choice, correct, now(), t, source, conf);
   if (correct !== null) trackMistake(userId, qid, choice, correct as 0 | 1, conf === 'guess');
   if (correct === 0 || (correct === 1 && conf === 'guess')) cardFromMiss(userId, qid);
-  return { correct, key: m.key, topics: questionTopics(qid) };
+  return { correct, reveal: revealOf(m), topics: questionTopics(qid) };
 }
 
 /** After a wrong or guessed answer, the question's best-matching flashcard is due today (added if new). */

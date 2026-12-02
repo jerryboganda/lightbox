@@ -1,0 +1,355 @@
+---
+// A whole system as one page: every topic in order, contents beside it, highlights per topic, and each topic counted
+// as read once its end has been on screen after some time spent in it.
+import App from '../../../layouts/App.astro';
+import Icon from '../../../components/Icon.astro';
+import Status from '../../../components/Status.astro';
+import LineDot from '../../../components/LineDot.astro';
+import AbbrText from '../../../components/AbbrText.astro';
+import FactPop from '../../../components/FactPop.astro';
+import ViewSwitch from '../../../components/ViewSwitch.astro';
+import { SYSTEMS, topics } from '../../../lib/data';
+import { db } from '../../../server/db';
+
+const { system } = Astro.params;
+const meta = SYSTEMS[system!];
+if (!meta) return Astro.redirect('/study');
+const list = topics.filter((t) => t.system === system).sort((a, b) => a.title.localeCompare(b.title));
+const uid = Astro.locals.user!.id;
+const read = new Set(
+  (db.prepare("SELECT ref FROM visits WHERE user_id = ? AND kind = 'topic'").all(uid) as { ref: string }[]).map(
+    (r) => r.ref,
+  ),
+);
+const pathOf = (slug: string) => `/study/${system}/${slug}`;
+const done = list.filter((t) => read.has(pathOf(t.slug))).length;
+---
+
+<App
+  title={`${meta.label}: read it all`}
+  crumbs={[
+    { label: 'Study', href: '/study' },
+    { label: meta.label, href: `/study/${system}` },
+  ]}
+>
+  <div class="reader" data-reading data-sysreader={system}>
+    <aside class="rtoc" data-no-highlight>
+      <nav aria-label="Topics">
+        <p class="mb-2 text-xs text-faint max-lg:hidden">
+          <span class="num" data-read-n>
+            {done}
+          </span>{' '}
+          of <span class="num">{list.length}</span> read
+        </p>
+        <ol>
+          {list.map((t) => (
+            <li>
+              <a href={`#${t.slug}`} class="rt" data-toc={t.slug} data-read={read.has(pathOf(t.slug)) ? '' : undefined}>
+                <span class="tick" aria-hidden="true">
+                  <Icon name="Check" size={12} />
+                </span>
+                {t.title}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    </aside>
+
+    <div class="min-w-0">
+      <header class="reveal" style="--i:0">
+        <h1 class="text-2xl font-medium">{meta.label}</h1>
+        <p class="mt-1 text-muted">
+          All <span class="num">{list.length}</span> topics as one page. A topic counts as read when you reach its end.
+          Highlights and notes go with each topic.
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2" data-no-highlight>
+          <a href="#" class="btn btn-sm btn-primary" data-resume hidden>
+            <Icon name="CornerDownRight" size={15} />
+            <span data-resume-text>Continue</span>
+          </a>
+          <ViewSwitch />
+        </div>
+      </header>
+
+      {list.map((t) => (
+        <article
+          id={t.slug}
+          class="rtopic scroll-mt-24"
+          data-hl-path={pathOf(t.slug)}
+          data-topic={t.slug}
+          aria-labelledby={`h-${t.slug}`}
+        >
+          <h2 id={`h-${t.slug}`} class="text-xl font-medium">
+            <a href={pathOf(t.slug)} class="hover:text-accent">
+              {t.title}
+            </a>
+          </h2>
+          {t.oneLiner && <p class="mt-1 text-muted">{t.oneLiner}</p>}
+          {t.sections.map((s) => (
+            <section class="mt-5">
+              <h3 class="font-medium">{s.heading}</h3>
+              <ul class="mt-2 space-y-1.5">
+                {s.bullets.map((b) => {
+                  const paper = b.text.startsWith('Paper differs:');
+                  return (
+                    <li class:list={['point', { paper }]} data-fact={b.ids[0]} data-line>
+                      <LineDot label={b.label} />
+                      <div class="min-w-0 flex-1">
+                        <p class="longform">
+                          {paper ? (
+                            <>
+                              <span class="font-medium text-signal">Paper differs. </span>
+                              <AbbrText text={b.text.replace('Paper differs:', '').trim()} />
+                            </>
+                          ) : (
+                            <AbbrText text={b.text} />
+                          )}
+                        </p>
+                        <div class="line-meta mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <Status label={b.label} />
+                          {b.ids.map((id) => (
+                            <FactPop id={id} />
+                          ))}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          <div class="rend" data-end={t.slug} aria-hidden="true"></div>
+        </article>
+      ))}
+      <p class="mt-10 text-sm text-muted" data-no-highlight>
+        That is all of {meta.label}.{' '}
+        <a href={`/practice/cards?sys=${system}`} class="font-medium text-accent">
+          Review its flashcards
+        </a>{' '}
+        or{' '}
+        <a href={`/study/${system}/sheets`} class="font-medium text-accent">
+          do a rapid review
+        </a>
+        .
+      </p>
+    </div>
+  </div>
+</App>
+
+<script>
+  // Dwell per topic: a topic is counted as read when its end is on screen and it has been on screen for DWELL.
+  const DWELL = 5;
+  let stop: (() => void) | null = null;
+  function reader() {
+    stop?.();
+    stop = null;
+    const root = document.querySelector<HTMLElement>('[data-sysreader]');
+    if (!root) return;
+    const sys = root.dataset.sysreader!,
+      key = `lb-reader-${sys}`;
+    const arts = [...root.querySelectorAll<HTMLElement>('article[data-topic]')];
+    const seen = new Map<string, number>(),
+      onScreen = new Set<string>(),
+      endShown = new Set<string>(),
+      sent = new Set<string>();
+    const link = (slug: string) => root.querySelector<HTMLElement>(`[data-toc="${CSS.escape(slug)}"]`);
+    const count = () => {
+      const n = root.querySelector('[data-read-n]');
+      if (n) n.textContent = String(root.querySelectorAll('[data-toc][data-read]').length);
+    };
+    const markRead = (a: HTMLElement) => {
+      const slug = a.dataset.topic!;
+      if (sent.has(slug)) return;
+      sent.add(slug);
+      fetch('/api/visit', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: a.dataset.hlPath }),
+      }).catch(() => {});
+      link(slug)?.setAttribute('data-read', '');
+      count();
+    };
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) {
+        const el = e.target as HTMLElement;
+        const set = el.dataset.end ? endShown : onScreen;
+        const slug = el.dataset.end ?? el.dataset.topic!;
+        if (e.isIntersecting) set.add(slug);
+        else set.delete(slug);
+      }
+    });
+    arts.forEach((a) => io.observe(a));
+    root.querySelectorAll<HTMLElement>('[data-end]').forEach((e) => io.observe(e));
+    const tick = setInterval(() => {
+      if (document.hidden) return;
+      for (const slug of onScreen) seen.set(slug, (seen.get(slug) ?? 0) + 1);
+      for (const slug of endShown)
+        if ((seen.get(slug) ?? 0) >= DWELL) markRead(arts.find((a) => a.dataset.topic === slug)!);
+    }, 1000);
+    // The topic at the top of the screen lights up in the contents and is remembered for "Continue".
+    let raf = 0;
+    // The list keeps still for a moment after it was scrolled by hand, so it never moves under a tap.
+    let current = '',
+      handMoved = 0,
+      ours = false;
+    const box = root.querySelector<HTMLElement>('.rtoc ol');
+    const onList = () => {
+      if (!ours) handMoved = Date.now();
+    };
+    box?.addEventListener('scroll', onList, { passive: true });
+    const active = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const top = arts.findLast((a) => a.getBoundingClientRect().top < innerHeight * 0.3) ?? arts[0];
+        // Only when the topic changes, and only inside the contents box, so the list never fights a scroll or tap.
+        if (!top || top.dataset.topic === current) return;
+        current = top.dataset.topic!;
+        root.querySelectorAll('[data-toc].on').forEach((l) => l.classList.remove('on'));
+        const l = link(current);
+        l?.classList.add('on');
+        if (l && box && Date.now() - handMoved > 1500) {
+          ours = true;
+          if (box.scrollWidth > box.clientWidth)
+            box.scrollTo({ left: l.offsetLeft - (box.clientWidth - l.offsetWidth) / 2 });
+          else if (box.scrollHeight > box.clientHeight)
+            box.scrollTo({ top: l.offsetTop - (box.clientHeight - l.offsetHeight) / 2 });
+          setTimeout(() => (ours = false), 150);
+        }
+        try {
+          localStorage.setItem(key, current);
+        } catch {}
+      });
+    };
+    addEventListener('scroll', active, { passive: true });
+    // Offer to continue where the last visit stopped, unless the page was opened at a topic.
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(key);
+    } catch {}
+    const resume = root.querySelector<HTMLAnchorElement>('[data-resume]'),
+      at = last && arts.find((a) => a.dataset.topic === last);
+    if (resume && at && at !== arts[0] && !location.hash) {
+      resume.href = `#${last}`;
+      resume.querySelector('[data-resume-text]')!.textContent =
+        `Continue at ${at.querySelector('h2')!.textContent!.trim()}`;
+      resume.hidden = false;
+    }
+    stop = () => {
+      io.disconnect();
+      clearInterval(tick);
+      removeEventListener('scroll', active);
+      box?.removeEventListener('scroll', onList);
+    };
+  }
+  reader();
+  document.addEventListener('astro:page-load', reader);
+</script>
+
+<style>
+  .reader {
+    display: grid;
+    gap: 2rem;
+  }
+  .rtoc {
+    min-width: 0; /* the contents bar scrolls inside the page instead of widening it */
+  }
+  @media (min-width: 1024px) {
+    .reader {
+      grid-template-columns: 15rem minmax(0, 1fr);
+      gap: 3rem;
+    }
+    .rtoc nav {
+      position: sticky;
+      top: 5rem;
+    }
+    .rtoc ol {
+      display: grid;
+      gap: 1px;
+      max-height: calc(100vh - 8rem);
+      overflow: auto;
+    }
+  }
+  @media (max-width: 1023px) {
+    .rtoc {
+      position: sticky;
+      top: 3.5rem;
+      z-index: 10;
+      margin: 0 -1rem;
+      padding: 0.4rem 1rem;
+      background: color-mix(in oklab, var(--bg) 90%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .rtoc ol {
+      display: flex;
+      gap: 0.35rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .rt {
+      white-space: nowrap;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+  }
+  .rtoc ol {
+    position: relative; /* links measure their offset from the list */
+  }
+  .rt {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.6rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    transition:
+      color var(--d1),
+      background-color var(--d1);
+  }
+  .rt:hover {
+    color: var(--ink);
+  }
+  .rt.on {
+    color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 9%, transparent);
+  }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    border-radius: 99px;
+    border: 1px solid var(--line-strong);
+    color: transparent;
+  }
+  .rt[data-read] .tick {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--bg);
+  }
+  .rtopic {
+    margin-top: 2.5rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--line);
+  }
+  .rtopic:first-of-type {
+    margin-top: 1.5rem;
+  }
+  .rend {
+    height: 1px;
+  }
+  .point {
+    display: flex;
+    gap: 0.85rem;
+    padding: 0.6rem 0.9rem;
+    margin: 0 -0.9rem;
+    border-radius: 12px;
+  }
+  .point.paper {
+    background: color-mix(in oklab, var(--signal) 7%, transparent);
+  }
+</style>

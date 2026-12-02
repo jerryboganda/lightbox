@@ -1,4 +1,15 @@
-import { cardByFact, factById, facts, mcqs, topicBySlug, topics, type Fact, type Topic } from '../lib/data';
+import {
+  cardByFact,
+  factById,
+  facts,
+  mcqs,
+  topicBySlug,
+  topics,
+  type Bullet,
+  type Fact,
+  type Topic,
+} from '../lib/data';
+import { askedFacts } from './qlinks';
 import { pageKey } from '../lib/page-key';
 
 export const MAX_COMPARE = 4;
@@ -100,4 +111,51 @@ export function starterPairs(n = 6) {
     .filter((p): p is readonly [Topic, Topic] => !!p[1]);
   const first = pairs.filter(([t]) => !seen.has(t.system) && seen.add(t.system));
   return [...first, ...pairs.filter((p) => !first.includes(p))].slice(0, n);
+}
+
+// ---- contrasting look-alike notes ----------------------------------------------------------------------------------
+const STOP = new Set(
+  'and the with from that this have into more less than also most usually often seen common commonly about may can are was were which when where their there these those other such only both each been being does not its'.split(
+    ' ',
+  ),
+);
+const termsOf = (s: string) => new Set((s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !STOP.has(w)));
+const overlap = (a: Set<string>, b: Set<string>) => {
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n / (a.size + b.size - n || 1);
+};
+const SHARED = 0.5; // this alike, a line says the same thing in both notes
+
+const WEIGHT: Record<string, number> = { 'Key points': 3, Differentials: 3, Numbers: 2, 'MCQ traps': 2 };
+
+/**
+ * For two to four notes: the lines that say the same in another note (`shared`), and for each note up to four lines
+ * that tell it apart, from its key points, differentials, numbers and traps first, past-paper facts first.
+ */
+export function contrast(ts: Topic[]) {
+  const shared = new Set<Bullet>();
+  if (ts.length < 2) return { shared, apart: [] as { topic: Topic; lines: Bullet[] }[] };
+  const asked = askedFacts();
+  const lines = ts.map((t) =>
+    t.sections
+      .filter((s) => !s.heading.startsWith('Unconfirmed'))
+      .flatMap((s) => s.bullets.map((b) => ({ b, heading: s.heading, terms: termsOf(b.text) }))),
+  );
+  const apart = ts.map((topic, i) => {
+    const others = lines.filter((_, j) => j !== i).flat();
+    const scored = lines[i].map((x) => ({ ...x, near: Math.max(0, ...others.map((o) => overlap(x.terms, o.terms))) }));
+    for (const x of scored) if (x.near >= SHARED) shared.add(x.b);
+    const weight = (x: (typeof scored)[number]) =>
+      (WEIGHT[x.heading.replace(/ \(.*$/, '')] ?? 1) + (x.b.ids.some((id) => asked.has(id)) ? 2 : 0);
+    return {
+      topic,
+      lines: scored
+        .filter((x) => x.near < SHARED && x.terms.size >= 3)
+        .sort((a, b) => weight(b) - weight(a) || a.near - b.near)
+        .slice(0, 4)
+        .map((x) => x.b),
+    };
+  });
+  return { shared, apart };
 }

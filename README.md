@@ -13,7 +13,7 @@ Classmates sign in with usernames that the admin issues. There is no self sign-u
 | Area | Routes | What it does |
 |---|---|---|
 | Home | `/` | **Smart today**: pick a time budget and get an ordered plan (due cards, mistakes, new cards, a quiz, a weak topic) where each step opens a ready session. Also daily goals, the streak with freezes, projected exam readiness, "continue where you left off", class nudges and announcements. First sign-in asks three onboarding questions (exam date, daily time, confidence) that seed the goals and the plan. |
-| Study | `/study`, `/study/<system>`, `/study/<system>/<topic>` | 183 topic notes in 13 systems. Each line has a status dot, a badge where care is needed and its fact IDs on tap (or switch to the detailed view), and the contents list follows your scroll. The reader adds mastery dots, **Learn this topic**, a blur-to-recall **Self-test**, **Read aloud**, a **Quick check**, AI study aids, and resumes where you stopped. |
+| Study | `/study`, `/study/<system>`, `/study/<system>/<topic>`, `/study/<system>/read` | 183 topic notes in 13 systems. Each line has a status dot, a badge where care is needed and its fact IDs on tap (or switch to the detailed view), and the contents list follows your scroll. The reader adds mastery dots, **Learn this topic**, a blur-to-recall **Self-test**, **Read aloud**, a **Quick check**, AI study aids, and resumes where you stopped. **Read it all** shows a whole system as one page. |
 | | `/study/<system>/print`, `/study/compare` | Printable notes for a system. Two to four topics side by side. A system page can also be **saved offline** as a pack. |
 | | `/fix/<topic>` | Fix-it flow for a weak topic: key points, a drill, a three-question check and a recovery score. |
 | Facts | `/facts`, `/facts/<id>` | Fact explorer with filters saved in the URL, and a page per fact with its evidence and neighbouring facts. |
@@ -25,7 +25,7 @@ Classmates sign in with usernames that the admin issues. There is no self sign-u
 | | `/practice/toacs`, `/practice/toacs/<id>` | Timed TOACS image stations, self-graded against the source captions, with an optional AI coach that suggests a grade. |
 | | `/practice/ai` | AI-generated MCQs that an admin has approved. |
 | Analytics | `/analytics` | Activity heatmap, mastery by system, accuracy trend, forgetting curve, confidence calibration, exam readiness with an exam-day projection, and weak topics with a Fix-it link. |
-| Library | `/library`, `/library/c/<id>`, `/library/shared` | Bookmarks, weak spots, collections (private or shared with the class), notes, highlights (which can become flashcards), your own cards and a 30-day history. |
+| Library | `/library`, `/library/c/<id>`, `/library/shared` | Bookmarks, weak spots, collections (private or shared with the class, each one studiable as flashcards or a quiz), notes, highlights (which can become flashcards), your own cards and a 30-day history. Every tab filters as you type, and rows can be selected for bulk actions. |
 | | `/library/high-yield` | **My high-yield sheet**: a printable one-page sheet built from your own lapses, Again ratings, wrong answers and weak marks. |
 | Review | `/review`, `/review/pipeline` | Disputed MCQs, paper-versus-source items, edition clashes, unchecked facts, MCQs not answered blind, unreadable pages. A pipeline explorer. |
 | Class | `/class`, `/notifications` | Comment threads, upvotes, error reports, class polls on disputed MCQs, the leaderboard and in-app notifications. The **weekly challenge** (the same 15 keyed questions for everyone, one minute each, with a ranked board) and anonymous **class insights** ("where the class slips", shown only once 3 or more people contributed). |
@@ -164,7 +164,7 @@ Every push to `main` triggers `.github/workflows/deploy.yml`:
 
 1. Runs the same checks.
 2. Builds a Docker image to `ghcr.io/jerryboganda/lightbox`.
-3. Backs up the database, then deploys to the VPS with a health check, rolling back automatically if the check fails.
+3. Backs up the database, then deploys to the VPS with `deploy/release.sh`: it records the live tag in the server's `.env`, waits for the health check, runs the smoke test (`deploy/smoke.mjs`, signed out and signed in) and rolls back automatically, notifying the admins, if either fails.
 
 Contributors: see [docs/architecture.md](docs/architecture.md) and [docs/add-a-feature.md](docs/add-a-feature.md).
 

@@ -44,6 +44,10 @@ const tm = topicMastery(uid);
       </div>
     </div>
     <div class="flex shrink-0 flex-wrap gap-2 max-sm:pl-16">
+      <a href={`/study/${system}/read`} class="btn btn-sm btn-primary">
+        <Icon name="BookOpenText" size={15} />
+        Read it all
+      </a>
       {deck && <ExportMenu client:idle scopes={[deck]} trigger="Anki deck" />}
       <a href={`/study/${system}/sheets`} class="btn btn-sm">
         <Icon name="ListChecks" size={15} />

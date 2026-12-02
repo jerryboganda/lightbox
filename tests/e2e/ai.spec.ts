@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import Database from 'better-sqlite3';
 import http from 'node:http';
@@ -21,24 +22,7 @@ const hydrated = (page: Page, name: string) =>
 const noHorizontalScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 const axe = async (page: Page, where?: string) => {
-  // Contrast is judged on the settled page: a badge still fading in reads as low contrast on a slow runner. Only
-  // one-off animations on the page clock are waited for (looping ones and scroll-linked ones never end), for up to 3 s.
-  await page
-    .waitForFunction(
-      () =>
-        document
-          .getAnimations()
-          .every(
-            (x) =>
-              x.playState !== 'running' ||
-              x.timeline !== document.timeline ||
-              x.effect?.getTiming().iterations === Infinity,
-          ),
-      undefined,
-      { timeout: 3000 },
-    )
-    .catch(() => {});
-  await page.waitForTimeout(300);
+  await settle(page);
   const b = new AxeBuilder({ page }).disableRules(['region']);
   const r = await (where ? b.include(where) : b).analyze();
   return r.violations
@@ -363,7 +347,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of ['/tutor', '/tutor?topic=lobe-collapse-silhouette-signs', '/practice/ai', '/practice']) {
       await page.goto(path);
-      await page.waitForTimeout(900);
+      await settle(page);
       await noHorizontalScroll(page);
       expect(await axe(page), path).toEqual([]);
     }
@@ -374,19 +358,19 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto(`/facts/${FACT}`);
     await hydrated(page, 'AiExplain');
     await page.getByRole('button', { name: 'Explain this fact' }).click();
-    await page.waitForTimeout(MOCK ? 1500 : 600);
+    await settle(page);
     expect(await axe(page, '[aria-label="AI explanation"]')).toEqual([]);
     await page.goto(TOPIC);
     await hydrated(page, 'AiGenerate');
     await page.getByRole('button', { name: 'Generate MCQs' }).click();
-    await page.waitForTimeout(600);
+    await settle(page);
     expect(await axe(page, 'dialog.ai-dialog')).toEqual([]);
     await page.keyboard.press('Escape');
     await page.goto('/review');
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().scrollIntoViewIfNeeded(); // client:visible
     await hydrated(page, 'AiDisputeSummary');
     await page.getByRole('button', { name: 'AI summary of both sides' }).first().click();
-    await page.waitForTimeout(MOCK ? 1500 : 600);
+    await settle(page);
     expect(await axe(page, '#mcqs')).toEqual([]);
   });
 }

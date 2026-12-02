@@ -17,7 +17,7 @@ test('a student can hide from the leaderboard and come back', async ({ page }) =
   const hide = page.getByRole('button', { name: 'Hide me from the board' });
   const show = page.getByRole('button', { name: 'Show me on the board again' });
   await expect(hide.or(show)).toBeVisible();
-  // The desktop and mobile runs share one account, so start from whichever state it is in.
+  // Start from whichever state the account is in (a rerun against the same database finds it changed).
   const first = (await hide.isVisible()) ? hide : show,
     second = first === hide ? show : hide;
   await first.click();

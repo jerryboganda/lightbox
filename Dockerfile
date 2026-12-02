@@ -13,7 +13,7 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./
-COPY deploy/backup.mjs ./deploy/backup.mjs
+COPY deploy/*.mjs ./deploy/
 RUN mkdir -p /data /backups && chown node:node /data /backups
 USER node
 EXPOSE 4321

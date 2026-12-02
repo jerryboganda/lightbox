@@ -399,7 +399,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
     });
   }
   // Reading time: while one of those pages is on screen and in use (opened, scrolled, tapped or typed on in the last
-  // minute), its seconds count as study time. Sent when the page is left or hidden, and every 5 minutes.
+  // minute), its seconds count as study time; so does the system reader (data-reading). Sent when the page is left or
+  // hidden, and every 5 minutes.
   if (!window.lbReading) {
     window.lbReading = true;
     let secs = 0,
@@ -426,7 +427,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
       }).catch(() => {});
     };
     setInterval(() => {
-      if (!document.querySelector('[data-visit]') || document.hidden || Date.now() - last > 60_000) return;
+      if (!document.querySelector('[data-visit], [data-reading]') || document.hidden || Date.now() - last > 60_000)
+        return;
       if (!secs) from = Date.now();
       secs += 5;
       if (secs >= 300) send();

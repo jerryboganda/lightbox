@@ -24,7 +24,7 @@ test('Home leads with one sentence and one button, and the data tiles live on Ab
 });
 
 test('any budget from 10 to 240 minutes makes a plan of that length', async ({ page, isMobile }) => {
-  const m = isMobile ? '50' : '45'; // the two runs share one account, so each sets its own
+  const m = isMobile ? '50' : '45'; // the two runs share one database (each with its own account)
   await page.goto('/');
   await hydrated(page, 'SmartToday');
   const group = page.getByRole('radiogroup', { name: 'Time you have today' });

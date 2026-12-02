@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 const noHorizontalScroll = async (page: Page) =>
@@ -205,7 +206,7 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`no serious accessibility issues on /analytics (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/analytics');
-    await page.waitForTimeout(1200);
+    await settle(page);
     const r = await new AxeBuilder({ page }).disableRules(['region']).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(
@@ -224,7 +225,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/practice');
     await page.getByRole('button', { name: /Open study timer/ }).click();
     await expect(page.getByRole('dialog', { name: 'Study timer' })).toBeVisible();
-    await page.waitForTimeout(600);
+    await settle(page);
     const r = await new AxeBuilder({ page }).include('#lb-timer-panel').analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(

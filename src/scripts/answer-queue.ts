@@ -15,6 +15,8 @@ export interface QueueEvents {
   closed?: () => void;
   /** The last question was checked, so the practice quiz finished itself. */
   complete?: () => void;
+  /** The server's reply to one save: in a practice quiz it carries the mark and the key. */
+  result?: (s: Save, body: any) => void;
 }
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 interface Options {
@@ -70,8 +72,9 @@ export function createAnswerQueue(exam: number, o: Options = {}) {
         events.closed?.();
         return;
       }
-      items.shift(); // saved, or refused for good (e.g. already checked)
+      const sent = items.shift()!; // saved, or refused for good (e.g. already checked)
       keep();
+      if (j) events.result?.(sent, j);
       if (j?.done) events.complete?.();
     }
     events.state?.('saved');

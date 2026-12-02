@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/react';
-import { createEmptyCard, fsrs, Rating, type Card as FCard, type FSRS, type Grade } from 'ts-fsrs';
+import { createEmptyCard, default_w, fsrs, Rating, type Card as FCard, type FSRS, type Grade } from 'ts-fsrs';
 import {
   ArrowLeft,
   ArrowRight,
@@ -38,7 +38,9 @@ type Anki = {
 type Item = { factId: string; card: FCard; isNew: boolean; topic?: string; again?: string };
 /** A rating given this session, so Back can take it back. */
 type Rated = { item: Item; clientId: string; rating: Grade };
-const makeScheduler = (r = 0.9) => fsrs({ request_retention: r, enable_fuzz: false });
+// The server sends the student's fitted timing (FSRS w[0..3]) so previews match what it will schedule.
+const makeScheduler = (r = 0.9, w4?: number[]) =>
+  fsrs({ request_retention: r, enable_fuzz: false, ...(w4?.length === 4 && { w: [...w4, ...default_w.slice(4)] }) });
 const RATINGS: [Grade, string, string, string][] = [
   [Rating.Again, 'Again', '1', 'bad'],
   [Rating.Hard, 'Hard', '2', 'signal'],
@@ -99,7 +101,7 @@ function Flashcards({ uid }: { uid: number }) {
     await store.flush().catch(() => {});
     const p = new URLSearchParams(location.search);
     const qs = new URLSearchParams();
-    for (const k of ['topic', 'sys']) {
+    for (const k of ['topic', 'sys', 'col']) {
       const v = p.get(k);
       if (v) qs.set(k, v);
     }
@@ -139,7 +141,7 @@ function Flashcards({ uid }: { uid: number }) {
     setDeck(d);
     setRemainingNew(q.remainingNew);
     // Previews and in-session repeats follow the same desired retention as the server.
-    if (typeof q.retention === 'number') scheduler.current = makeScheduler(q.retention);
+    if (typeof q.retention === 'number') scheduler.current = makeScheduler(q.retention, q.memory);
     if (typeof q.leech === 'number') setLeech(q.leech);
     setPace(q.pace ?? null);
     const b = p.get('back');

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
+import { settle } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 // Class layer: threads, reports, polls, notifications and the class hub.
@@ -211,7 +212,7 @@ test('the class hub shows the board, switches period and fits the screen', async
   await expect(
     board
       .locator('[data-pane="week"]')
-      .getByText(/E2E Tester/)
+      .getByText(/E2E (Tester|Mobile)/)
       .first(),
   ).toBeVisible();
   await board.getByRole('radio', { name: 'All time' }).click();
@@ -271,7 +272,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of ['/class', '/notifications', '/notifications?filter=unread', `/facts/${fact}#discussion`]) {
       await page.goto(path);
-      await page.waitForTimeout(1200);
+      await settle(page);
       await noHorizontalScroll(page);
       expect(await serious(page), path).toEqual([]);
     }
@@ -287,17 +288,17 @@ for (const scheme of ['light', 'dark'] as const) {
     await card.getByRole('button', { name: /^Discussion/ }).scrollIntoViewIfNeeded();
     await hydrated(page, 'Thread');
     await card.getByRole('button', { name: /^Discussion/ }).click();
-    await page.waitForTimeout(700);
+    await settle(page);
     expect(await serious(page, '#mcqs article')).toEqual([]);
     await page.goto(`/facts/${(await factIds(page))[30]}`);
     await hydrated(page, 'ReportButton');
     await page.getByRole('button', { name: 'Report', exact: true }).click();
-    await page.waitForTimeout(600);
+    await settle(page);
     expect(await serious(page, 'dialog.lb-dialog')).toEqual([]);
     await page.keyboard.press('Escape');
     await hydrated(page, 'NotificationBell');
     await page.getByRole('button', { name: /^Notifications/ }).click();
-    await page.waitForTimeout(600);
+    await settle(page);
     expect(await serious(page, '#lb-notif')).toEqual([]);
   });
 }

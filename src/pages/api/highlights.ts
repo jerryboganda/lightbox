@@ -17,11 +17,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
   return id ? Response.json({ id }, { status: 201 }) : fail('Could not save this highlight.');
 };
 
-// { id, color?, note? }
+// { id, color?, note? }, or { id, quote, prefix, suffix } when the page text moved under it
 export const PATCH: APIRoute = async ({ request, locals }) => {
   const b = await readBody(request);
   if (!b) return fail('Nothing to change.');
-  return updateHighlight(locals.user!.id, intId(b.id), { color: b.color, note: b.note })
+  return updateHighlight(locals.user!.id, intId(b.id), {
+    color: b.color,
+    note: b.note,
+    quote: b.quote,
+    prefix: b.prefix,
+    suffix: b.suffix,
+  })
     ? Response.json({ ok: true })
     : fail('Highlight not found.', 404);
 };
