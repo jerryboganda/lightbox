@@ -75,7 +75,7 @@ export function cachedHook(factId: string): string | null {
         .replace(/[.\s]+$/, '')
     : null;
 }
-const ID_CITE = /\s*\[F-[A-Z]+-\d{3}[a-z]?(?:\s*,\s*F-[A-Z]+-\d{3}[a-z]?)*\]/g;
+const ID_CITE = /\s*\[F-[A-Z]+-\d{3,}[a-z]?(?:\s*,\s*F-[A-Z]+-\d{3,}[a-z]?)*\]/g;
 
 // ---- dispute summaries: only the item's recorded fields ----
 const lines = (rows: [string, string | undefined][]) =>

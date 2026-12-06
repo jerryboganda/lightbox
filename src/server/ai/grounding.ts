@@ -93,7 +93,7 @@ export const factLine = (f: Fact) =>
   (f.paperDiffers ? `\n  The paper printed: ${f.paperDiffers}` : '') +
   (f.edition ? `\n  Edition: ${f.edition}` : '');
 
-export const ID_RE = /\bF-[A-Z]+-\d{3}[a-z]?\b/g;
+export const ID_RE = /\bF-[A-Z]+-\d{3,}[a-z]?\b/g;
 /** Fact ids cited in an answer, keeping only real ids that were given to the model. */
 export const citeIds = (answer: string, provided: Iterable<string>) => {
   const ok = new Set(provided);

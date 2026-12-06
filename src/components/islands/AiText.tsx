@@ -162,10 +162,10 @@ export function useReveal(target: string, animate: boolean) {
   return target.slice(0, n);
 }
 
-const ID = /F-[A-Z]+-\d{3}[a-z]?/g;
+const ID = /F-[A-Z]+-\d{3,}[a-z]?/g;
 // Bold runs, bracketed id lists like [F-M-001, F-M-002], and bare ids.
 const INLINE =
-  /(\*\*[^*\n]+?\*\*|\[\s*F-[A-Z]+-\d{3}[a-z]?(?:\s*[,;]\s*F-[A-Z]+-\d{3}[a-z]?)*\s*\]|\bF-[A-Z]+-\d{3}[a-z]?\b)/g;
+  /(\*\*[^*\n]+?\*\*|\[\s*F-[A-Z]+-\d{3,}[a-z]?(?:\s*[,;]\s*F-[A-Z]+-\d{3,}[a-z]?)*\s*\]|\bF-[A-Z]+-\d{3,}[a-z]?\b)/g;
 
 function Tip({ id, info, at }: { id: string; info: CiteInfo; at: DOMRect }) {
   const w = Math.min(336, innerWidth - 24);
@@ -246,7 +246,7 @@ function inline(s: string, cites: Map<string, CiteInfo> | null, bold = true): Re
     if (!part) return null;
     if (bold && part.startsWith('**') && part.endsWith('**') && part.length > 4)
       return <strong key={i}>{inline(part.slice(2, -2), cites, false)}</strong>;
-    if (/^\[?\s*F-/.test(part) && (part.startsWith('[') || /^F-[A-Z]+-\d{3}[a-z]?$/.test(part)))
+    if (/^\[?\s*F-/.test(part) && (part.startsWith('[') || /^F-[A-Z]+-\d{3,}[a-z]?$/.test(part)))
       return (part.match(ID) ?? []).map((id) => (
         <Cite key={`${i}-${id}`} id={id} info={cites?.get(id)} known={!cites || cites.has(id)} />
       ));

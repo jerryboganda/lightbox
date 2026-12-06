@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SRC = process.argv[2] || process.env.LIGHTBOX_SRC || 'D:/Radiology Exam Material/_output';
+const SRC = process.argv[2] || process.env.LIGHTBOX_SRC || 'D:/Radiology Study/Radiology Exam Material/_output';
 const OUT = path.resolve('src/data');
 const ATLAS = path.resolve('src/assets/atlas');
 const read = (p) => fs.readFileSync(path.join(SRC, p), 'utf8').replace(/^\uFEFF/, '');

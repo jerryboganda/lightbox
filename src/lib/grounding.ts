@@ -18,7 +18,7 @@ export interface Checks {
   uncited: number;
   numbers: string[];
 }
-const CITE = /\[F-[A-Z]+-\d{3}[a-z]?(?:\s*,\s*F-[A-Z]+-\d{3}[a-z]?)*\]/;
+const CITE = /\[F-[A-Z]+-\d{3,}[a-z]?(?:\s*,\s*F-[A-Z]+-\d{3,}[a-z]?)*\]/;
 
 export function answerChecks(text: string, supplied: string[]): Checks {
   const facts = ` ${supplied.join(' ')} `;

@@ -5,6 +5,7 @@ import {
   AI,
   type Chunk,
   cachedHook,
+  citeIds,
   callModel,
   coachAnswer,
   createChat,
@@ -71,6 +72,8 @@ describe('honest grounding', () => {
   it('is grounded only when every cited id is real and was given', () => {
     expect(grounding('Yes [F-M-001].', 1)).toBe('grounded');
     expect(grounding('Yes [F-M-001] and [F-ZZZ-999].', 1, 1)).toBe('unsourced');
+    // ids pass 999 once a system has that many facts
+    expect(citeIds('See [F-M-3055] and F-M-001.', ['F-M-3055', 'F-M-001'])).toEqual(['F-M-3055', 'F-M-001']);
   });
 
   it('flags sentences with no citation and numbers in no supplied fact', () => {
@@ -148,7 +151,7 @@ describe('a tutor that knows the learner', () => {
     await run(tutorReply(u, id, { text: 'What does right middle lobe collapse look like on the lateral view?' }));
     const msgs = body().messages;
     expect(msgs[0].content).toMatch(/About the student[^\n]*exam in \d+ days/);
-    const sent = msgs.at(-1).content.match(/^\[F-[A-Z]+-\d{3}[a-z]?\]/gm) ?? [];
+    const sent = msgs.at(-1).content.match(/^\[F-[A-Z]+-\d{3,}[a-z]?\]/gm) ?? [];
     expect(sent.length).toBeGreaterThanOrEqual(3);
     expect(sent.length).toBeLessThanOrEqual(6);
     // A new question still carries what the last answer cited.

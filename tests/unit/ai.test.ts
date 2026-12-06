@@ -475,7 +475,11 @@ describe('generated MCQs', () => {
     for (const n of [0, 6, '3', 2.5])
       await expect(generateMcqs(u, { topicSlug: t.slug, n })).rejects.toMatchObject({ status: 400 });
     await expect(generateMcqs(u, { topicSlug: 'nope', n: 1 })).rejects.toMatchObject({ status: 400 });
-    await expect(generateMcqs(u, { topicSlug: 'mr-spectroscopy', n: 1 })).rejects.toMatchObject({
+    // a topic whose facts are all unchecked or disputed, found from the data so new content cannot break it
+    const unverified = [...topicBySlug.values()].find(
+      (x) => topicFacts(x).length && topicFacts(x).every((f) => f.status !== 'verified'),
+    )!;
+    await expect(generateMcqs(u, { topicSlug: unverified.slug, n: 1 })).rejects.toMatchObject({
       status: 400,
       message: /no verified facts/,
     });

@@ -65,7 +65,7 @@ test.beforeAll(async () => {
       const body = JSON.parse(raw),
         sys = body.messages[0].content as string,
         last = body.messages.at(-1).content as string;
-      const ids = [...new Set<string>(last.match(/F-[A-Z]+-\d{3}[a-z]?/g) ?? [])];
+      const ids = [...new Set<string>(last.match(/F-[A-Z]+-\d{3,}[a-z]?/g) ?? [])];
       const text = sys.includes('single-best-answer')
         ? JSON.stringify({
             mcqs: ids.slice(0, 2).map((id, i) => ({

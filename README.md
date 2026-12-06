@@ -103,10 +103,12 @@ The first admin is created from `.env` on first start. Everyone else gets an acc
 The study content is generated from the pipeline output folder, which is only ever read. The output is committed under `src/data` and `src/assets/atlas`:
 
 ```bash
-npm run export-content -- "D:/Radiology Exam Material/_output"
+npm run export-content -- "D:/Radiology Study/Radiology Exam Material/_output"
 ```
 
 The export fails if any count doesn't match the source.
+
+If the pipeline output folder is lost, run `node scripts/restore-output.mjs <dir>` to rebuild it from the committed export. Exporting from the rebuilt folder reproduces `src/data` and the atlas byte for byte, and a unit test checks this.
 
 ## Exports
 
