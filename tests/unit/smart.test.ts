@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { cards, facts, mcqs, topicBySlug } from '../../src/lib/data';
@@ -257,6 +257,10 @@ describe('push reminders', () => {
   });
 
   it('summarises what is waiting', async () => {
+    // A Wednesday: on the challenge's last day the summary leads with the challenge instead.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    onTestFinished(() => vi.useRealTimers());
     const uid = await user('reminded');
     expect(summary(uid)).toMatchObject({ due: 0, mistakes: 0, title: 'Time to study', url: '/' });
     learnFacts(
