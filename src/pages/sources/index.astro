@@ -8,6 +8,14 @@ import { fileOrder, isImageFile, sourceHref, unitsByFile, unitWord } from '../..
 
 const mods = import.meta.glob<{ default: ImageMetadata }>('/src/assets/atlas/*', { eager: true });
 const byName = new Map(Object.entries(mods).map(([p, m]) => [p.split('/').pop()!, m.default]));
+// Long decks (1000+ pages) would force thousands of 2px bars past the card width, so pages are summed into at most 80 bars.
+const MAX_BARS = 80;
+const toBars = (units: { factCount: number }[]) => {
+  const per = Math.ceil(units.length / MAX_BARS);
+  const bars: number[] = [];
+  for (let i = 0; i < units.length; i += per) bars.push(units.slice(i, i + per).reduce((a, u) => a + u.factCount, 0));
+  return bars;
+};
 const rows = await Promise.all(
   fileOrder.map(async (file) => {
     const units = unitsByFile.get(file)!;
@@ -17,6 +25,7 @@ const rows = await Promise.all(
       isImageFile(file) && img
         ? (await getImage({ src: byName.get(img.file)!, width: 320, format: 'webp', quality: 70 })).src
         : null;
+    const bars = toBars(units);
     return {
       file,
       units,
@@ -26,7 +35,8 @@ const rows = await Promise.all(
       word: unitWord(file),
       withFacts: withFacts.length,
       facts: units.reduce((a, u) => a + u.factCount, 0),
-      max: Math.max(1, ...units.map((u) => u.factCount)),
+      bars,
+      max: Math.max(1, ...bars),
       href: sourceHref(file, (withFacts[0] ?? units[0]).page)!,
     };
   }),
@@ -106,10 +116,10 @@ const busiest = (r: (typeof rows)[number]) => r.units.reduce((a, u) => (u.factCo
                   role="img"
                   aria-label={`${r.withFacts} of ${r.units.length} ${r.word.toLowerCase()}s have facts; the most, ${top.factCount}, on ${r.word.toLowerCase()} ${top.page}.`}
                 >
-                  {r.units.map((u, j) => (
+                  {r.bars.map((n, j) => (
                     <span
-                      class:list={['bar', { none: !u.factCount }]}
-                      style={`--h:${u.factCount ? Math.max(0.14, u.factCount / r.max) : 0.06};--j:${Math.min(j, 40)}`}
+                      class:list={['bar', { none: !n }]}
+                      style={`--h:${n ? Math.max(0.14, n / r.max) : 0.06};--j:${Math.min(j, 40)}`}
                     ></span>
                   ))}
                 </div>

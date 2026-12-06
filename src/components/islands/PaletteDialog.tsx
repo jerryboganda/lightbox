@@ -41,6 +41,7 @@ import {
 import { expansions } from '../../lib/synonyms';
 import { fetchJson } from '../../lib/fetch-json';
 import { calm } from './calm';
+import stats from '../../data/stats.json';
 
 type Doc = {
   id: string;
@@ -325,7 +326,7 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
                   autoFocus
                   value={q}
                   onValueChange={setQ}
-                  placeholder="Search 463 facts, 183 topics, MCQs and images…"
+                  placeholder={`Search ${stats.facts} facts, ${stats.topics} topics, MCQs and images…`}
                   className="h-14 w-full bg-transparent text-[15px] outline-none placeholder:text-faint"
                 />
                 <span className="kbd">Esc</span>
