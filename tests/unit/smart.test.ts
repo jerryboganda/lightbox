@@ -260,7 +260,9 @@ describe('push reminders', () => {
     // A Wednesday: on the challenge's last day the summary leads with the challenge instead.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const uid = await user('reminded');
     expect(summary(uid)).toMatchObject({ due: 0, mistakes: 0, title: 'Time to study', url: '/' });
     learnFacts(
