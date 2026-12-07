@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { locate } from '../../src/lib/anchor';
+import { createUser } from '../../src/server/auth';
+import { db } from '../../src/server/db';
+import { addHighlight, allHighlights, updateHighlight } from '../../src/server/personal';
 
 // A highlight finds its words again after a content update reflows or lightly edits the note.
 const text =
@@ -37,9 +40,6 @@ describe('locating a highlight', () => {
 
 describe('re-saving a highlight that moved', () => {
   it('stores the words where they are now, for the owner only', async () => {
-    const { createUser } = await import('../../src/server/auth');
-    const { db } = await import('../../src/server/db');
-    const { addHighlight, allHighlights, updateHighlight } = await import('../../src/server/personal');
     const id = async (n: string) => {
       await createUser(null, n, n, 'member');
       return (db.prepare('SELECT id FROM users WHERE username = ?').get(n) as { id: number }).id;

@@ -40,7 +40,7 @@ describe('Not now', () => {
 describe('study time', () => {
   it('adds cards, answers, reading and focus sessions, counting overlaps once', async () => {
     const uid = await user('flow-b');
-    const t = Date.now() - 2 * 60 * 60_000;
+    const t = dayStart() - 12 * 60 * 60_000; // yesterday at noon in Pakistan
     srsReview(uid, cards[0].factId, Rating.Good, t + 60_000, 'm-1', 60_000); // 1 min on a card
     expect(recordActive(uid, 'read', t + 5 * 60_000, 120, 'read-1')).toBe(true); // 2 min reading
     db.prepare(
