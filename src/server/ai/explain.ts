@@ -1,18 +1,27 @@
 import { db } from '../db';
 import { factById, facts, isEditionClash, mcqById, type Fact } from '../../lib/data';
-import { pageKey } from '../../lib/page-key';
 import { isContested } from '../../lib/quiz';
 import { type Checks, type Grounded } from '../../lib/grounding';
+import { factsForPage } from '../qlinks';
 import { RULES, factLine, judge, outcome, pastStems, questionsOnFact, retrieve } from './grounding';
 import { AiError, cacheKey, callModel, type Chunk, type Cite, type Msg, type Quota } from './core';
 
 // ---- explain this fact ----
+const factOrder = new Map(facts.map((f, i) => [f, i]));
+const factsByTopic = new Map<string, Fact[]>();
+for (const f of facts)
+  for (const topic of new Set(f.topics)) {
+    const group = factsByTopic.get(topic) ?? [];
+    if (!factsByTopic.has(topic)) factsByTopic.set(topic, group);
+    group.push(f);
+  }
+
 export function explainPrompt(f: Fact) {
-  const near = [
-    ...facts.filter((x) => x !== f && x.topics.some((s) => f.topics.includes(s))),
-    ...facts.filter((x) => x !== f && x.file === f.file && x.unit === f.unit),
-  ];
-  const rel = [...new Set(near)].slice(0, 10);
+  const limit = 10;
+  const related = f.topics.flatMap((topic) => factsByTopic.get(topic)?.slice(0, limit + 1) ?? []);
+  related.sort((a, b) => factOrder.get(a)! - factOrder.get(b)!);
+  const near = [...related, ...factsForPage(f.file, f.unit).filter((x) => x.file === f.file)];
+  const rel = [...new Set(near)].filter((x) => x !== f).slice(0, limit);
   const asked = pastStems(questionsOnFact(f.id));
   const messages: Msg[] = [
     { role: 'system', content: RULES },
@@ -154,8 +163,7 @@ export async function* summariseDispute(
 
 // ---- explain my mistake: why the key is right and why the chosen option tempts ----
 /** Facts from the paper page the question was printed on. */
-export const mcqPageFacts = (m: { file: string; unit: number }) =>
-  facts.filter((f) => pageKey(f.file, f.unit) === pageKey(m.file, m.unit));
+export const mcqPageFacts = (m: { file: string; unit: number }) => factsForPage(m.file, m.unit);
 
 const VERDICT_MEANING: Record<string, string> = {
   'KEY CORRECT': 'the printed key was checked against the sources',

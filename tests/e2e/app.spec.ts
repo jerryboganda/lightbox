@@ -25,9 +25,21 @@ test('search palette finds a topic and opens it', async ({ page, isMobile }) => 
   else await page.keyboard.press('Control+k');
   const input = page.getByPlaceholder(new RegExp(`Search ${stats.facts} facts`));
   await input.fill('tracheal diverticulum');
+  await expect(page.getByRole('option', { name: /Tracheal diverticulum/ }).first()).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/study\/chest\/tracheal-diverticulum/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tracheal diverticulum');
+});
+
+test('study topic filter renders matches when used', async ({ page }) => {
+  await page.goto('/study');
+  const results = page.locator('[data-results]');
+  await expect(results.locator('li')).toHaveCount(0);
+  const input = page.getByRole('textbox', { name: 'Filter topics' });
+  await input.fill('tracheal diverticulum');
+  await expect(results.getByRole('link', { name: /^Tracheal diverticulum/ }).first()).toBeVisible();
+  await input.clear();
+  await expect(results.locator('li')).toHaveCount(0);
 });
 
 test('fact explorer filters by status', async ({ page }) => {
@@ -57,6 +69,19 @@ test('atlas opens an image in the lightbox', async ({ page }) => {
   await page.locator('#atlas a.tile').first().click();
   await expect(page.locator('.pswp')).toBeVisible();
   await expect(page.locator('.pswp-cap')).not.toBeEmpty();
+});
+
+test('atlas pagination preserves image deep links', async ({ page }) => {
+  await page.goto('/atlas');
+  const firstImage = await page.locator('#atlas a.tile').first().getAttribute('data-file');
+  await page.getByRole('navigation', { name: 'Atlas pages' }).getByRole('link', { name: 'Next' }).click();
+  await expect(page).toHaveURL(/\/atlas\?page=2$/);
+  const nextImage = await page.locator('#atlas a.tile').first().getAttribute('data-file');
+  expect(nextImage).toBeTruthy();
+  expect(nextImage).not.toBe(firstImage);
+  await page.goto(`/atlas?img=${encodeURIComponent(nextImage!)}`);
+  await expect(page.locator('#atlas a.tile').first()).toHaveAttribute('data-file', nextImage!);
+  await expect(page.locator('.pswp')).toBeVisible();
 });
 
 test('theme toggle switches light and dark', async ({ page }) => {

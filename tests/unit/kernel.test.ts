@@ -51,6 +51,11 @@ describe('page keys', () => {
     expect(pageKey('IMM toacs march 2026.pptx', 2)).not.toBe(pageKey('IMM toacs march 2026.pptx', 3));
   });
 
+  it('keeps the November PDF and PowerPoint source pages distinct', () => {
+    expect(pageKey('IMM TOACS NOV 2020.pdf', 27)).not.toBe(pageKey('IMM TOACS NOV 2020.pptx', 27));
+    expect(pageKey('IMM_TOACS_NOV_2020__u027.txt', 27)).not.toBe(pageKey('IMM TOACS NOV 2020.pdf', 27));
+  });
+
   it('find the same facts for every question as the pipeline naming does', () => {
     const stem = (file: string) =>
       file

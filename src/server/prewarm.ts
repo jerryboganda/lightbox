@@ -7,6 +7,7 @@ import { isContested } from '../lib/quiz';
 import { hourOfDay } from '../lib/time';
 import { AiError, isShared, prewarmOne, type SharedKind } from './ai';
 import { topicFacts } from './analytics';
+import { db } from './db';
 import { log } from './log';
 
 export const PREWARM_KINDS = ['aid', 'explain', 'mistake'] as const;
@@ -23,7 +24,11 @@ export function prewarmTargets(kinds: readonly SharedKind[]): { kind: SharedKind
     for (const m of mcqs)
       if (m.key && Object.hasOwn(m.options, m.key) && !isContested(m.verdict))
         for (const c of Object.keys(m.options)) if (c !== m.key) all.push({ kind: 'mistake', ref: `${m.qid}:${c}` });
-  return all.filter((x) => !isShared(x.kind, x.ref));
+  // A kind with no cache entries needs no prompt construction or per-answer cache lookup.
+  const cachedKinds = new Set(
+    (db.prepare('SELECT DISTINCT kind FROM ai_cache').all() as { kind: string }[]).map(({ kind }) => kind),
+  );
+  return all.filter((x) => !cachedKinds.has(x.kind) || !isShared(x.kind, x.ref));
 }
 
 const state = {

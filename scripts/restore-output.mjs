@@ -3,6 +3,7 @@
 // Usage: node scripts/restore-output.mjs <dest-dir>   (refuses a dest that already holds files)
 import fs from 'node:fs';
 import path from 'node:path';
+import { pageTextNamer } from './page-text-name.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const dest = process.argv[2];
@@ -100,10 +101,11 @@ for (const i of images) fs.copyFileSync(path.join(ROOT, 'src/assets/atlas', i.fi
 
 // ---------- ledgers
 // A blank in_pilot / pages_done / pages_total is indistinguishable from "no" / 0 once exported.
+const coverage = data('coverage');
 csv(
   'coverage.csv',
   ['name', 'type', 'size_bytes', 'units', 'unit', 'duplicate_of', 'in_pilot', 'pages_done', 'pages_total'],
-  data('coverage').map((c) => [
+  coverage.map((c) => [
     c.name,
     c.type,
     c.size,
@@ -121,17 +123,11 @@ csv(
   ['file', 'page', 'status', 'text_source', 'fact_count', 'note'],
   pages.map((p) => [p.file, p.page, p.status, p.textSource, p.factCount, p.note]),
 );
-// Same file naming as the exporter's slug().
-const slug = (name) =>
-  name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60);
+const pageTextName = pageTextNamer(coverage.map((c) => c.name));
 const pagetext = data('pagetext');
 for (const p of pages) {
   const text = pagetext[`${p.file}|${p.page}`];
-  if (text !== undefined) put(`text/${slug(p.file)}__u${String(p.page).padStart(3, '0')}.txt`, text);
+  if (text !== undefined) put(`text/${pageTextName(p.file, p.page)}`, text);
 }
 // Only "## 7." of disputed.md is read; its title and the other sections are not in the export.
 put(

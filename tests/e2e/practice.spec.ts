@@ -49,6 +49,7 @@ test('practice hub offers every mode and resumes a recent session', async ({ pag
 
 test('builder counts matches live and starts a practice quiz with instant feedback', async ({ page }) => {
   await page.goto('/practice/builder');
+  await hydrated(page, 'QuizBuilder');
   const live = page.locator('[aria-live="polite"]').filter({ hasText: 'match' });
   await expect(live).toContainText('81');
   await page.getByRole('button', { name: /^IMM Aug 2025/ }).click();
@@ -59,7 +60,10 @@ test('builder counts matches live and starts a practice quiz with instant feedba
   await noHorizontalScroll(page);
   await page.getByRole('button', { name: /^Start practice/ }).click();
   await expect(page).toHaveURL(/\/practice\/exam\/\d+$/);
-  await page.getByRole('radio').first().click();
+  await hydrated(page, 'ExamPlayer');
+  const answer = page.getByRole('radio').first();
+  await answer.click();
+  await expect(answer).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.getByText(/^Correct\.$|^The key says/)).toBeVisible();
   await page.reload();
@@ -111,7 +115,7 @@ test('an exam submits itself when the clock runs out', async ({ page }) => {
   await page.clock.install();
   await page.goto(`/practice/exam/${id}`);
   await expect(page.getByText('Question 1 of 5')).toBeVisible();
-  await hydrated(page, 'ExamPlayer'); // the clock starts when the island mounts
+  await expect(page.getByText('1 minute left.', { exact: true })).toBeAttached();
   await page.clock.fastForward('01:02');
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible();
   await expect(page.getByText(/^Unanswered/).first()).toBeVisible();
@@ -166,6 +170,7 @@ test('exam APIs reject bad input and unknown sessions', async ({ page }) => {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`no serious accessibility issues on practice pages (${scheme})`, async ({ page, baseURL }) => {
+    test.setTimeout(90_000); // Nine page loads, interaction states and axe scans in one test.
     const quiz = await exam(page, { mode: 'quiz', filters: { status: ['disputed'] } });
     const live = await exam(page, { mode: 'exam', perQuestion: 60 });
     const done = await exam(page, { mode: 'exam', perQuestion: 60, filters: {} });

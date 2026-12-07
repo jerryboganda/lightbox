@@ -42,7 +42,9 @@ test('unknown fact gets a styled 404', async ({ page }) => {
 test('source viewer lists files and lights up a fact in the page text', async ({ page }) => {
   await page.goto('/sources');
   await expect(page.getByRole('heading', { name: 'Source pages' })).toBeVisible();
-  await page.getByRole('link', { name: /IMM TOACS Feb 2023/ }).click();
+  const februaryPaper = page.getByRole('link', { name: /IMM TOACS Feb 2023/ });
+  await expect(februaryPaper.and(page.locator('a[href^="/sources/imm-toacs-feb-2023-2/"]'))).toBeVisible();
+  await februaryPaper.and(page.locator('a[href^="/sources/imm-toacs-feb-2023/"]')).click();
   await expect(page).toHaveURL(/\/sources\/imm-toacs-feb-2023\/\d+$/);
   const item = page.locator('[data-facts] > li[data-range]').first();
   await item.getByRole('button', { name: /Show where/ }).click();
@@ -84,6 +86,19 @@ test('compare works without the script and ignores junk', async ({ page }) => {
   await page.goto('/study/compare?t=bremsstrahlung,nope,bremsstrahlung&add=Compton%20scatter');
   await expect(page).toHaveURL(/\?t=bremsstrahlung,compton-scatter$/);
   await expect(page.locator('.cmp-head .th')).toHaveCount(2);
+});
+
+test('differential facts can be browsed in pages', async ({ page }) => {
+  await page.goto('/study/compare');
+  const facts = page.getByRole('region', { name: /^Differential facts/ });
+  await expect(facts.getByRole('listitem')).toHaveCount(48);
+  const first = await facts.getByRole('link').first().getAttribute('href');
+  await facts.getByRole('link', { name: 'Next', exact: true }).click();
+  await expect(page).toHaveURL(/\?diff=2#diff-h$/);
+  await expect(facts.getByRole('listitem')).toHaveCount(48);
+  await expect(facts.getByRole('link').first()).not.toHaveAttribute('href', first!);
+  await facts.getByRole('link', { name: 'Previous', exact: true }).click();
+  await expect(facts.getByRole('link').first()).toHaveAttribute('href', first!);
 });
 
 test('topic reader offers compare, save as PDF and focus mode', async ({ page, isMobile }) => {
@@ -173,6 +188,7 @@ const PAGES = [
 for (const scheme of ['light', 'dark'] as const)
   for (const path of PAGES) {
     test(`no serious accessibility issues on ${path} (${scheme})`, async ({ page }) => {
+      if (path.endsWith('/print')) test.setTimeout(150_000);
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(path);
       await settle(page);

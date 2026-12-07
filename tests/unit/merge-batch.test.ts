@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 // merge-batch.mjs folds one finished work dir into `_output`; export-content.mjs then has to read the result.
-// Each test restores the committed export into a temp `_output`, so the real pipeline folder is never touched.
+// Each test uses a small ledger with an existing source and an unprocessed one.
+const FILE = 'merge_fixture.pdf';
 const run = (script: string, args: string[], cwd: string) =>
   execFileSync(process.execPath, [path.resolve('scripts', script), ...args], { cwd, stdio: 'pipe' });
 
@@ -19,10 +20,34 @@ const tmpDir = () => {
   tmps.push(t);
   return t;
 };
-const restored = () => {
+const seededOutput = () => {
   const root = tmpDir(),
     output = path.join(root, '_output');
-  run('restore-output.mjs', [output], root);
+  const files = {
+    'coverage.csv':
+      'name,type,size_bytes,units,unit,duplicate_of,in_pilot,pages_done,pages_total\n' +
+      `seed.pdf,pdf,100,1,pages,,yes,1,1\n${FILE},pdf,100,10,pages,,no,,\n`,
+    'pages.csv': 'file,page,status,text_source,fact_count,note\nseed.pdf,1,facts,text-layer,1,\n',
+    'facts.jsonl': jsonl([
+      { id: 'F-M-007', file: 'seed.pdf', unit: 1, fact: 'Existing fact', status: 'verified', basis: 'agreed' },
+    ]),
+    'anki.csv': 'fact_id,front,back,tags,source_file,page,evidence\nF-M-007,Existing?,Fact,abdomen,seed.pdf,1,agreed\n',
+    'images.csv': 'image_file,source_file,page_or_slide,caption_verbatim\n',
+    'text/seed__u001.txt': 'Existing fact',
+    'topics/abdomen/caecal-carcinoma.md':
+      '# Caecal carcinoma\n\n## Key points\n\n- Existing fact [F-M-007 verified/agreed]\n',
+    'mcq/questions.jsonl': '',
+    'mcq/keys.jsonl': '',
+    'mcq/answers.jsonl': '',
+    'mcq/verdicts.csv': 'qid,my_answer,verdict,basis,evidence,note\n',
+    'mcq/not_blind.csv': 'qid,reason\n',
+    'disputed.md': '## 7. Unreadable source regions\n',
+  };
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(output, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
   return { root, output };
 };
 // Runs the exporter on `output` inside a fresh site dir and returns a reader for what it wrote.
@@ -30,6 +55,7 @@ const exported = (root: string, output: string) => {
   const site = fs.mkdtempSync(path.join(root, 'site-'));
   run('export-content.mjs', [output], site);
   return {
+    site,
     data: (name: string) => JSON.parse(fs.readFileSync(path.join(site, 'src/data', `${name}.json`), 'utf8')),
     atlas: (name: string) => fs.existsSync(path.join(site, 'src/assets/atlas', name)),
   };
@@ -50,7 +76,6 @@ const PNG = Buffer.from(
   'base64',
 );
 const CAPTION = 'Fig 1, "verbatim"\nsecond line';
-const FILE = 'radiography_mcq.pdf'; // a coverage.csv row with units 10 and nothing merged yet
 
 const jsonl = (rows: object[]) => rows.map((r) => JSON.stringify(r) + '\n').join('');
 // Two pages (one with text and facts, one blank), three facts, two cards, one verbatim image.
@@ -115,7 +140,7 @@ function workDir(root: string, edit: (files: Record<string, object[]>) => void =
       { key: 'k2', front: 'Front, "2"?', back: 'Back\n2' },
     ],
     'images.jsonl': [
-      { page: 1, n: 1, file: 'radiography_mcq__u001_01.png', caption: CAPTION, caption_verbatim: true },
+      { page: 1, n: 1, file: 'merge_fixture__u001_01.png', caption: CAPTION, caption_verbatim: true },
       { page: 1, n: 2, file: 'not-verbatim.png', caption: 'a paraphrase', caption_verbatim: false },
     ],
   };
@@ -124,7 +149,7 @@ function workDir(root: string, edit: (files: Record<string, object[]>) => void =
   fs.writeFileSync(path.join(dir, 'source.json'), JSON.stringify({ file: FILE, type: 'pdf', unitKind: 'pages' }));
   for (const [name, rows] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), jsonl(rows));
   fs.mkdirSync(path.join(dir, 'images'));
-  fs.writeFileSync(path.join(dir, 'images', 'radiography_mcq__u001_01.png'), PNG);
+  fs.writeFileSync(path.join(dir, 'images', 'merge_fixture__u001_01.png'), PNG);
   return dir;
 }
 
@@ -134,7 +159,7 @@ type Bullet = { text: string; ids: string[]; label: string };
 
 describe('merge-batch', () => {
   it('merges a work dir so that export-content picks up every part of it', () => {
-    const { root, output } = restored();
+    const { root, output } = seededOutput();
     const before = exported(root, output);
     const was = before.data('stats');
     const top = Math.max(...before.data('facts').map((f: Fact) => Number(/^F-M-(\d+)/.exec(f.id)?.[1] ?? 0)));
@@ -144,9 +169,9 @@ describe('merge-batch', () => {
     const out = run('merge-batch.mjs', [output, work], root).toString();
     expect(out).toContain(`${id(1)}..${id(3)}`);
 
-    expect(fs.readFileSync(path.join(output, 'text/radiography_mcq__u001.txt'), 'utf8')).toBe('Page one text');
-    expect(fs.existsSync(path.join(output, 'text/radiography_mcq__u002.txt'))).toBe(false); // no text, no file
-    expect(fs.readFileSync(path.join(output, 'images', 'radiography_mcq__u001_01.png')).equals(PNG)).toBe(true);
+    expect(fs.readFileSync(path.join(output, 'text/merge_fixture__u001.txt'), 'utf8')).toBe('Page one text');
+    expect(fs.existsSync(path.join(output, 'text/merge_fixture__u002.txt'))).toBe(false); // no text, no file
+    expect(fs.readFileSync(path.join(output, 'images', 'merge_fixture__u001_01.png')).equals(PNG)).toBe(true);
     expect(fs.existsSync(path.join(output, 'images', 'not-verbatim.png'))).toBe(false);
     expect(fs.existsSync(path.join(output, 'topics/chest/caecal-carcinoma.md'))).toBe(false); // placed by its slug, not the fact's system
 
@@ -218,12 +243,12 @@ describe('merge-batch', () => {
     ]);
 
     expect(after.data('images').at(-1)).toEqual({
-      file: 'radiography_mcq__u001_01.png',
+      file: 'merge_fixture__u001_01.png',
       sourceFile: FILE,
       page: 1,
       caption: CAPTION,
     });
-    expect(after.atlas('radiography_mcq__u001_01.png')).toBe(true);
+    expect(after.atlas('merge_fixture__u001_01.png')).toBe(true);
 
     expect(after.data('pages').filter((p: { file: string }) => p.file === FILE)).toEqual([
       { file: FILE, page: 1, status: 'facts', textSource: 'radiologyos-vision', factCount: 3, note: 'three lines' },
@@ -245,8 +270,40 @@ describe('merge-batch', () => {
     expect(snapshot(output)).toEqual(merged);
   }, 60_000);
 
+  it('keeps distinct page text for a PDF and PowerPoint with the same basename', () => {
+    const { root, output } = seededOutput();
+    const slides = 'merge_fixture.pptx';
+    fs.appendFileSync(path.join(output, 'coverage.csv'), `${slides},pptx,100,2,slides,,no,,\n`);
+    const pdf = workDir(root);
+    const pptx = workDir(root, (files) => {
+      files['pages.jsonl'][0] = { ...files['pages.jsonl'][0], text: 'PowerPoint page one text' };
+      files['images.jsonl'] = [];
+    });
+    fs.writeFileSync(
+      path.join(pptx, 'source.json'),
+      JSON.stringify({ file: slides, type: 'pptx', unitKind: 'slides' }),
+    );
+
+    run('merge-batch.mjs', [output, pdf], root);
+    run('merge-batch.mjs', [output, pptx], root);
+
+    const { site, data } = exported(root, output);
+    const text = data('pagetext');
+    expect(text[`${FILE}|1`]).toBe('Page one text');
+    expect(text[`${slides}|1`]).toBe('PowerPoint page one text');
+
+    const scripts = path.join(site, 'scripts');
+    fs.mkdirSync(scripts);
+    for (const script of ['restore-output.mjs', 'page-text-name.mjs']) {
+      fs.copyFileSync(path.resolve('scripts', script), path.join(scripts, script));
+    }
+    const rebuilt = path.join(root, 'rebuilt');
+    execFileSync(process.execPath, [path.join(scripts, 'restore-output.mjs'), rebuilt], { stdio: 'pipe' });
+    expect(exported(root, rebuilt).data('pagetext')).toEqual(text);
+  }, 60_000);
+
   it('writes nothing when a fact has no verify row', () => {
-    const { root, output } = restored();
+    const { root, output } = seededOutput();
     const before = snapshot(output);
     const work = workDir(root, (files) => {
       files['verify.jsonl'] = files['verify.jsonl'].filter((v) => (v as { key: string }).key !== 'k2');
@@ -256,7 +313,7 @@ describe('merge-batch', () => {
   }, 60_000);
 
   it('keeps a BOM, CRLF and fully quoted coverage.csv as it was apart from the two cells', () => {
-    const { root, output } = restored();
+    const { root, output } = seededOutput();
     const was = exported(root, output).data('stats');
     const BOM = String.fromCharCode(0xfeff);
     const read = (name: string) => fs.readFileSync(path.join(output, name), 'utf8');

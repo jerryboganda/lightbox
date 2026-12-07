@@ -13,6 +13,22 @@ const disputedMcqs = mcqs.filter((m) => m.verdict === 'DISPUTED');
 const open = facts.filter((f) => f.status === 'disputed');
 const paper = facts.filter((f) => f.paperDiffers);
 const editions = facts.filter(isEditionClash);
+const PAGE_SIZE = 32;
+const limits = { open: open.length, paper: paper.length, editions: editions.length };
+const pageFor = (id: keyof typeof limits) => {
+  const number = Number(Astro.url.searchParams.get(id));
+  const last = Math.max(1, Math.ceil(limits[id] / PAGE_SIZE));
+  const page = Number.isSafeInteger(number) ? Math.min(last, Math.max(1, number)) : 1;
+  return { page, last, start: (page - 1) * PAGE_SIZE };
+};
+const pageHref = (id: keyof typeof limits, page: number) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  params.set(id, String(page));
+  return `?${params}#${id}`;
+};
+const openPage = pageFor('open');
+const paperPage = pageFor('paper');
+const editionPage = pageFor('editions');
 const NAV = [
   ['mcqs', 'Disputed MCQs', disputedMcqs.length, 's-disputed'],
   ['open', 'Open disputes', open.length, 's-disputed'],
@@ -101,7 +117,7 @@ const NAV = [
     <h2>Open disputes</h2>
     <p class="lede">The paper's version is kept next to the verified one.</p>
     <ul class="mt-4 space-y-3">
-      {open.map((f) => (
+      {open.slice(openPage.start, openPage.start + PAGE_SIZE).map((f) => (
         <li class="panel p-5">
           <div class="flex flex-wrap items-center gap-2 text-xs text-faint">
             <span class="num">{f.id}</span>
@@ -119,13 +135,30 @@ const NAV = [
         </li>
       ))}
     </ul>
+    {openPage.last > 1 && (
+      <nav aria-label="Open dispute pages" class="mt-4 flex items-center gap-3 text-sm">
+        {openPage.page > 1 && (
+          <a class="btn btn-sm" href={pageHref('open', openPage.page - 1)}>
+            Previous
+          </a>
+        )}
+        <span>
+          Page {openPage.page} of {openPage.last}
+        </span>
+        {openPage.page < openPage.last && (
+          <a class="btn btn-sm" href={pageHref('open', openPage.page + 1)}>
+            Next
+          </a>
+        )}
+      </nav>
+    )}
   </section>
 
   <section id="paper" class="sec">
     <h2>Paper vs source, resolved</h2>
     <p class="lede">The cited value is the fact. What the paper printed is shown so you don't learn it by mistake.</p>
     <ul class="mt-4 grid gap-3 lg:grid-cols-2">
-      {paper.map((f) => (
+      {paper.slice(paperPage.start, paperPage.start + PAGE_SIZE).map((f) => (
         <li class="panel flex flex-col p-5">
           <div class="flex flex-wrap items-center gap-2 text-xs text-faint">
             <span class="num">{f.id}</span>
@@ -147,6 +180,23 @@ const NAV = [
         </li>
       ))}
     </ul>
+    {paperPage.last > 1 && (
+      <nav aria-label="Paper comparison pages" class="mt-4 flex items-center gap-3 text-sm">
+        {paperPage.page > 1 && (
+          <a class="btn btn-sm" href={pageHref('paper', paperPage.page - 1)}>
+            Previous
+          </a>
+        )}
+        <span>
+          Page {paperPage.page} of {paperPage.last}
+        </span>
+        {paperPage.page < paperPage.last && (
+          <a class="btn btn-sm" href={pageHref('paper', paperPage.page + 1)}>
+            Next
+          </a>
+        )}
+      </nav>
+    )}
   </section>
 
   <section id="editions" class="sec">
@@ -155,7 +205,7 @@ const NAV = [
       An older text and a newer guideline disagree. Both are kept; name the system you're quoting in the exam.
     </p>
     <ul class="mt-4 divide-y divide-line panel">
-      {editions.map((f) => (
+      {editions.slice(editionPage.start, editionPage.start + PAGE_SIZE).map((f) => (
         <li class="p-5">
           <div class="flex flex-wrap items-center gap-2 text-xs text-faint">
             <span class="num">{f.id}</span>
@@ -167,6 +217,23 @@ const NAV = [
         </li>
       ))}
     </ul>
+    {editionPage.last > 1 && (
+      <nav aria-label="Edition clash pages" class="mt-4 flex items-center gap-3 text-sm">
+        {editionPage.page > 1 && (
+          <a class="btn btn-sm" href={pageHref('editions', editionPage.page - 1)}>
+            Previous
+          </a>
+        )}
+        <span>
+          Page {editionPage.page} of {editionPage.last}
+        </span>
+        {editionPage.page < editionPage.last && (
+          <a class="btn btn-sm" href={pageHref('editions', editionPage.page + 1)}>
+            Next
+          </a>
+        )}
+      </nav>
+    )}
   </section>
 </App>
 
@@ -184,6 +251,9 @@ const NAV = [
     max-width: 70ch;
     color: var(--muted);
     font-size: 0.9rem;
+  }
+  .sec .longform {
+    max-width: 26em;
   }
   summary::-webkit-details-marker {
     display: none;

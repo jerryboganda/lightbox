@@ -2,6 +2,7 @@
 // Usage: node scripts/export-content.mjs [path-to-_output]
 import fs from 'node:fs';
 import path from 'node:path';
+import { pageTextNamer } from './page-text-name.mjs';
 
 const SRC = process.argv[2] || process.env.LIGHTBOX_SRC || 'D:/Radiology Study/Radiology Exam Material/_output';
 const OUT = path.resolve('src/data');
@@ -217,16 +218,11 @@ const pages = csv('pages.csv').map((r) => ({
   factCount: Number(r.fact_count),
   note: r.note,
 }));
-// original page text per unit, for the source viewer (server-side only; same naming as the pipeline's text pass)
-const slug = (name) =>
-  name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60);
+// Original page text per unit, for the source viewer.
+const pageTextName = pageTextNamer(coverage.map((c) => c.name));
 const pagetext = {};
 for (const p of pages) {
-  const f = path.join(SRC, 'text', `${slug(p.file)}__u${String(p.page).padStart(3, '0')}.txt`);
+  const f = path.join(SRC, 'text', pageTextName(p.file, p.page));
   if (fs.existsSync(f))
     pagetext[`${p.file}|${p.page}`] = fs
       .readFileSync(f, 'utf8')

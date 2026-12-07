@@ -107,7 +107,6 @@ test('study timer runs, pauses and survives navigation and reload', async ({ pag
 });
 
 test('a focus phase that ended while away is recorded once', async ({ page }) => {
-  const before = (await goalsNow(page)).done.minutes as number;
   await page.goto('/api/health'); // same origin, no timer island yet
   const startedAt = await page.evaluate(() => {
     const t = Date.now();
@@ -131,15 +130,19 @@ test('a focus phase that ended while away is recorded once', async ({ page }) =>
   });
   await page.goto('/practice');
   await expect(page.getByText('Your focus session finished while you were away.')).toBeVisible();
-  // Study minutes merge every source (the mobile run shares this account), so the session itself is counted.
+  // Other activity can overlap this minute, so check the recorded session directly.
   const sessions = async () =>
-    ((await (await page.request.get('/api/export/me.json')).json()).studySessions as { startedAt: number }[]).filter(
-      (x) => x.startedAt === startedAt,
-    ).length;
-  await expect.poll(sessions, { timeout: 5000 }).toBe(1);
+    (
+      (await (await page.request.get('/api/export/me.json')).json()).studySessions as {
+        startedAt: number;
+        kind: string;
+        seconds: number;
+      }[]
+    ).filter((x) => x.startedAt === startedAt);
+  const recorded = [expect.objectContaining({ kind: 'focus', seconds: 60 })];
+  await expect.poll(sessions, { timeout: 5000 }).toEqual(recorded);
   await page.reload();
-  await expect.poll(sessions).toBe(1);
-  expect((await goalsNow(page)).done.minutes).toBeGreaterThanOrEqual(before + 1);
+  await expect.poll(sessions).toEqual(recorded);
   await expect(page.locator('.tm-pill-phase')).toHaveText('Break');
 });
 
@@ -173,6 +176,7 @@ test('"Start focus" during a break starts a focus phase, not the break', async (
 
 test('daily goals edit from the analytics page and show on home', async ({ page }) => {
   await page.goto('/analytics');
+  await page.waitForFunction(() => window.lbTimerClicks === true);
   await page.getByRole('button', { name: 'Daily goals' }).click();
   const panel = page.getByRole('dialog', { name: 'Study timer' });
   const mcqs = panel.getByLabel('MCQs per day');

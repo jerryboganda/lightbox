@@ -36,6 +36,16 @@ const pairs = chosen.length ? [] : starterPairs(6);
 const diffs = chosen.length
   ? differentials.filter((f) => f.topics.some((s) => chosen.some((t) => t.slug === s)))
   : differentials;
+const DIFF_PAGE_SIZE = 48;
+const diffPages = Math.max(1, Math.ceil(diffs.length / DIFF_PAGE_SIZE));
+const requested = Number(Astro.url.searchParams.get('diff'));
+const diffPage = Number.isSafeInteger(requested) ? Math.min(diffPages, Math.max(1, requested)) : 1;
+const visibleDiffs = diffs.slice((diffPage - 1) * DIFF_PAGE_SIZE, diffPage * DIFF_PAGE_SIZE);
+const diffHref = (page: number) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  params.set('diff', String(page));
+  return `?${params}#diff-h`;
+};
 const isDiff = (b: Bullet) => b.ids.some((id) => factById.get(id)?.kind === 'differential');
 const labelText = (b: Bullet) => (b.label ? LABELS[b.label].text : 'No status');
 const tsv = [
@@ -341,7 +351,7 @@ const counts = (t: Topic) => {
         <span class="num text-sm text-muted">{diffs.length}</span>
       </h2>
       <ul class="mt-3 grid gap-2.5 md:grid-cols-2">
-        {diffs.map((f) => (
+        {visibleDiffs.map((f) => (
           <li>
             <a href={`/facts/${f.id}`} class="panel lift press flex h-full flex-col gap-1.5 p-4">
               <span class="flex items-center gap-2">
@@ -353,6 +363,23 @@ const counts = (t: Topic) => {
           </li>
         ))}
       </ul>
+      {diffPages > 1 && (
+        <nav class="mt-4 flex flex-wrap items-center gap-3" aria-label="Differential fact pages">
+          {diffPage > 1 && (
+            <a class="btn btn-sm" href={diffHref(diffPage - 1)}>
+              Previous
+            </a>
+          )}
+          <span class="num text-sm text-muted">
+            Page {diffPage} of {diffPages}
+          </span>
+          {diffPage < diffPages && (
+            <a class="btn btn-sm" href={diffHref(diffPage + 1)}>
+              Next
+            </a>
+          )}
+        </nav>
+      )}
     </section>
   )}
 </App>

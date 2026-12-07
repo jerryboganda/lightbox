@@ -399,7 +399,7 @@ function Message({
                 {n ? `Grounded on ${n} cited fact${n === 1 ? '' : 's'}` : 'No Lightbox fact cited. Treat with care.'}
               </span>
             )}
-            <span className="ml-auto flex items-center gap-1">
+            <span className="tc-actions ml-auto flex items-center gap-1">
               {m.id !== undefined && <Thumbs kind="tutor" refId={String(m.id)} initial={m.vote ?? 0} />}
               {m.id !== undefined && (
                 <button

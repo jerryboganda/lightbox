@@ -683,11 +683,17 @@ dialog.ai-dialog::backdrop {
 }
 .tc-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin-top: 0.75rem;
   padding-top: 0.4rem;
   border-top: 1px dashed var(--line);
+}
+.tc-actions,
+.tc-actions .ai-thumbs {
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .tc-empty {

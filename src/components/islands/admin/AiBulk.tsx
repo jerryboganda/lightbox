@@ -9,6 +9,7 @@ import { Thinking } from '../AiText';
 
 type Row = { state: 'queued' | 'working' | 'done' | 'error'; note?: string; since?: number };
 const THIN = 10;
+const PAGE_SIZE = 48;
 
 export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -16,6 +17,8 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [running, setRunning] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
+  const topicRegion = useRef<HTMLDivElement>(null);
   const ac = useRef<AbortController | null>(null);
 
   if (!topics.length) return null;
@@ -73,6 +76,11 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
   }
 
   const chosen = topics.filter((t) => sel.has(t.slug)).length;
+  const totalPages = Math.ceil(topics.length / PAGE_SIZE);
+  const move = (next: number) => {
+    setPage(next);
+    if (topicRegion.current) topicRegion.current.scrollTop = 0;
+  };
   return (
     <section className="panel mt-6 p-4 sm:p-5" aria-labelledby="bulk-h">
       <header className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -141,6 +149,7 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
         tabIndex={0}
         role="region"
         aria-label="Topics"
+        ref={topicRegion}
       >
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-panel text-xs text-faint">
@@ -167,7 +176,7 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
             </tr>
           </thead>
           <tbody>
-            {topics.map((t) => {
+            {topics.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((t) => {
               const r = rows[t.slug];
               return (
                 <tr key={t.slug} className="border-t border-line">
@@ -213,6 +222,24 @@ export default function AdminAiBulk({ topics }: { topics: BulkTopic[] }) {
           </tbody>
         </table>
       </div>
+      {totalPages > 1 && (
+        <nav aria-label="Topic pages" className="mt-3 flex items-center gap-3 text-sm">
+          <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => move(page - 1)}>
+            Previous
+          </button>
+          <span aria-live="polite">
+            Page {page + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={page + 1 === totalPages}
+            onClick={() => move(page + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
     </section>
   );
 }

@@ -14,6 +14,10 @@ import { pageKey } from '../lib/page-key';
 
 export const MAX_COMPARE = 4;
 const byTitle = new Map(topics.map((t) => [t.title.toLowerCase(), t]));
+const topicsBySystem = new Map<string, Topic[]>();
+for (const topic of topics) {
+  (topicsBySystem.get(topic.system) ?? topicsBySystem.set(topic.system, []).get(topic.system)!).push(topic);
+}
 
 /** ?t=slug1,slug2 (+ optional ?add=slug-or-exact-title from the no-JS picker) -> known topics, deduped, at most 4. */
 export function parseCompare(t: string | null, add?: string | null): Topic[] {
@@ -69,8 +73,8 @@ const words = (t: Topic) => new Set(`${t.title} ${t.oneLiner}`.toLowerCase().mat
 export function compareWith(t: Topic, n = 3) {
   const p = pagesOf(t),
     w = words(t);
-  return topics
-    .filter((x) => x.system === t.system && x.slug !== t.slug)
+  return (topicsBySystem.get(t.system) ?? [])
+    .filter((x) => x.slug !== t.slug)
     .map((x) => ({
       x,
       s: 2 * [...pagesOf(x)].filter((k) => p.has(k)).length + [...words(x)].filter((k) => w.has(k)).length,
@@ -105,12 +109,15 @@ export const differentials = facts.filter((f) => f.kind === 'differential');
 /** Ready-made comparisons for an empty picker: notes with a Differentials section, each with its closest sibling, one per system first. */
 export function starterPairs(n = 6) {
   const seen = new Set<string>();
-  const pairs = topics
-    .filter((t) => t.sections.some((s) => s.heading === 'Differentials'))
-    .map((t) => [t, compareWith(t, 1)[0]] as const)
-    .filter((p): p is readonly [Topic, Topic] => !!p[1]);
-  const first = pairs.filter(([t]) => !seen.has(t.system) && seen.add(t.system));
-  return [...first, ...pairs.filter((p) => !first.includes(p))].slice(0, n);
+  const first: Topic[] = [],
+    rest: Topic[] = [];
+  for (const topic of topics) {
+    if (topicsBySystem.get(topic.system)!.length < 2 || !topic.sections.some((s) => s.heading === 'Differentials'))
+      continue;
+    (seen.has(topic.system) ? rest : first).push(topic);
+    seen.add(topic.system);
+  }
+  return [...first, ...rest].slice(0, n).map((topic) => [topic, compareWith(topic, 1)[0]] as const);
 }
 
 // ---- contrasting look-alike notes ----------------------------------------------------------------------------------

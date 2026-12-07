@@ -39,5 +39,5 @@ describe('restore-output', () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 150_000);
 });

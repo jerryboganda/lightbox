@@ -29,12 +29,13 @@ for (const f of facts) {
   const k = pageKey(f.file, f.unit);
   (byPage.get(k) ?? byPage.set(k, []).get(k)!).push(f);
 }
+export const factsForPage = (file: string, unit: number) => byPage.get(pageKey(file, unit)) ?? [];
 const factWords = new Map(facts.map((f) => [f.id, words(f.fact)]));
 
 function link(qid: string): Fact[] {
   const m = mcqById.get(qid);
   if (!m) return [];
-  const page = byPage.get(pageKey(m.file, m.unit)) ?? [];
+  const page = factsForPage(m.file, m.unit);
   // The key and the answer line say what the question is about; the stem adds context.
   const strong = words(`${m.key ? (m.options[m.key] ?? '') : ''} ${m.keyEvidence.replace(/^Answer [A-Z]:/, '')}`);
   const stem = words(`${m.stem} ${Object.values(m.options).join(' ')}`);

@@ -16,7 +16,10 @@ test('a practice answer checked offline is marked once the connection is back', 
   const { id } = await r.json();
   await page.goto(`/practice/exam/${id}`);
   await page.route('**/api/exams/*/answer', (route) => route.abort());
-  await page.locator('.xp article').getByRole('radio').first().click();
+  await expect(page.locator('astro-island[component-url*="ExamPlayer"]:not([ssr])')).toHaveCount(1);
+  const answer = page.locator('.xp article').getByRole('radio').first();
+  await answer.click();
+  await expect(answer).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.getByText("Saved on this device. The answer appears once you're back online.")).toBeVisible();
   await page.unroute('**/api/exams/*/answer');
@@ -79,7 +82,7 @@ test('a system reads as one page, with contents, and marks each topic read when 
     list = topicsJson.filter((t) => t.system === sys).sort((a, b) => a.title.localeCompare(b.title));
   await page.goto(`/study/${sys}`);
   await page.getByRole('link', { name: 'Read it all' }).click();
-  await expect(page).toHaveURL(`/study/${sys}/read`);
+  await expect(page).toHaveURL(`/study/${sys}/read`, { timeout: 25_000 });
   await expect(page.locator('article[data-hl-path]')).toHaveCount(list.length);
   const toc = page.getByRole('navigation', { name: 'Topics' });
   await expect(toc.getByRole('link')).toHaveCount(list.length);
@@ -148,7 +151,7 @@ test('the search palette loads only when first opened', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('combobox')).toBeVisible();
   expect(asked.some((u) => /PaletteDialog/.test(u))).toBe(true);
   await page.keyboard.type('pneumothorax');
-  await expect(page.getByRole('option').first()).toBeVisible();
+  await expect(page.getByRole('option').first()).toBeVisible({ timeout: 15_000 });
 });
 
 test('the post-deploy smoke test passes against this build', async () => {

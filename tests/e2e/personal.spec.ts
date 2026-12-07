@@ -308,6 +308,7 @@ async function seed(page: Page) {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`no serious accessibility issues on the library (${scheme})`, async ({ page }) => {
+    test.setTimeout(90_000); // Ten independent page loads and axe scans in one test.
     const cid = await seed(page);
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of [

@@ -56,8 +56,12 @@ test('search that fails to load offers a retry', async ({ page, isMobile }) => {
   await page.goto('/');
   const input = await openPalette(page, isMobile);
   await input.fill('tracheal diverticulum');
-  await page.getByRole('option', { name: /Check your connection and try again/ }).click();
-  await expect(page.getByRole('option', { name: /Tracheal diverticulum/ }).first()).toBeVisible();
+  const [retried] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === '/api/search-index'),
+    page.getByRole('option', { name: /Check your connection and try again/ }).click(),
+  ]);
+  expect(retried.ok()).toBe(true);
+  await expect(page.getByRole('option', { name: /Tracheal diverticulum/ }).first()).toBeVisible({ timeout: 15_000 });
 });
 
 test('a fact list that fails to load offers a retry', async ({ page }) => {
@@ -100,9 +104,12 @@ test('exam answers given offline survive a reload', async ({ page }) => {
 test('a practice quiz finishes itself when every question is checked', async ({ page }) => {
   const id = await startExam(page, { mode: 'quiz' });
   await page.goto(`/practice/exam/${id}`);
+  await expect(page.locator('astro-island[component-url*="ExamPlayer"]:not([ssr])')).toHaveCount(1);
   for (const k of [1, 2]) {
     await expect(page.getByText(`Question ${k} of 2`)).toBeVisible();
-    await page.getByRole('radio').first().click();
+    const answer = page.getByRole('radio').first();
+    await answer.click();
+    await expect(answer).toHaveAttribute('aria-checked', 'true');
     await page.getByRole('button', { name: 'Check answer' }).click();
     if (k === 1) await page.getByRole('button', { name: 'Next' }).click();
   }

@@ -12,9 +12,9 @@ const metrics = [
   { n: stats.files, l: 'files in the corpus' },
   { n: stats.pdfPages, l: 'PDF pages' },
   { n: stats.slides, l: 'slides' },
-  { n: stats.duplicates, l: 'byte-identical duplicates' },
-  { n: stats.pilotFiles, l: 'files processed (pilot)' },
-  { n: stats.units, l: 'pilot pages and slides done' },
+  { n: stats.duplicates, l: 'duplicate source entries' },
+  { n: stats.pilotFiles, l: 'unique files processed' },
+  { n: stats.units, l: 'pages, slides and images processed' },
 ];
 ---
 
@@ -22,8 +22,8 @@ const metrics = [
   <header class="reveal" style="--i:0">
     <h1 class="text-2xl font-medium">Pipeline explorer</h1>
     <p class="mt-1 max-w-3xl text-muted">
-      Where every fact comes from. The pilot processed {stats.pilotFiles} files page by page; the rest of the folder is
-      inventoried and waiting.
+      {stats.pilotFiles} of {stats.files - stats.duplicates} unique source files processed across {stats.units} pages,
+      slides, and images.
     </p>
   </header>
   <dl class="reveal mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" style="--i:1">
@@ -51,8 +51,8 @@ const metrics = [
         {t.toUpperCase()}
       </button>
     ))}
-    <button type="button" class="chip" aria-pressed="false" data-pilot>
-      Pilot only
+    <button type="button" class="chip" aria-pressed="false" data-processed>
+      Processed only
     </button>
     <button type="button" class="chip" aria-pressed="false" data-dup>
       Hide duplicates
@@ -66,7 +66,7 @@ const metrics = [
       return (
         <li
           data-type={c.type}
-          data-pilot={c.total > 0 ? '1' : ''}
+          data-processed={c.total > 0 ? '1' : ''}
           data-dup={c.duplicateOf ? '1' : ''}
           data-name={c.name.toLowerCase()}
           class="px-4 py-3"
@@ -89,10 +89,10 @@ const metrics = [
             </span>
             {c.total > 0 ? (
               <span class="badge s-cited">
-                pilot · {c.done}/{c.total}
+                {c.done}/{c.total} processed
               </span>
             ) : (
-              <span class="text-xs text-faint max-sm:hidden">queued</span>
+              !c.duplicateOf && <span class="text-xs text-faint max-sm:hidden">queued</span>
             )}
           </div>
           {u.length > 0 && (
@@ -123,7 +123,7 @@ const metrics = [
     const rows = [...document.querySelectorAll<HTMLElement>('[data-rows] > li')];
     if (!rows.length) return;
     let t = '',
-      pilot = false,
+      processed = false,
       dup = false,
       q = '';
     const out = document.querySelector('[data-count-out]')!;
@@ -132,7 +132,7 @@ const metrics = [
       for (const r of rows) {
         const show =
           (!t || r.dataset.type === t) &&
-          (!pilot || r.dataset.pilot) &&
+          (!processed || r.dataset.processed) &&
           (!dup || !r.dataset.dup) &&
           (!q || r.dataset.name!.includes(q));
         r.hidden = !show;
@@ -156,7 +156,7 @@ const metrics = [
         apply();
       });
     };
-    tog('[data-pilot]', (v) => (pilot = v));
+    tog('[data-processed]', (v) => (processed = v));
     tog('[data-dup]', (v) => (dup = v));
     document.querySelector<HTMLInputElement>('[data-q]')!.addEventListener('input', (e) => {
       q = (e.target as HTMLInputElement).value.trim().toLowerCase();

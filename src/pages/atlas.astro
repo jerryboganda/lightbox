@@ -4,47 +4,68 @@ import type { ImageMetadata } from 'astro';
 import App from '../layouts/App.astro';
 import Icon from '../components/Icon.astro';
 import MarkToggle from '../components/MarkToggle.astro';
-import { facts, images, shortFile, topicBySlug } from '../lib/data';
+import { images, shortFile, topicBySlug } from '../lib/data';
 import { sourceHref } from '../lib/sources';
 import { factTopics } from '../server/analytics';
+import { factsForPage } from '../server/qlinks';
 
 const mods = import.meta.glob<{ default: ImageMetadata }>('/src/assets/atlas/*', { eager: true });
 const byName = new Map(Object.entries(mods).map(([p, m]) => [p.split('/').pop()!, m.default]));
+const PAGE_SIZE = 48;
+const available = images
+  .filter((im) => byName.has(im.file))
+  .map((im) => ({ ...im, group: shortFile(im.sourceFile).replace(/^WhatsApp Image .*/, 'WhatsApp images') }));
+const groups = new Map<string, number>();
+for (const im of available) groups.set(im.group, (groups.get(im.group) ?? 0) + 1);
+const requestedGroup = Astro.url.searchParams.get('source') ?? '';
+const wantedImage = Astro.url.searchParams.get('img');
+const group = groups.has(requestedGroup) ? requestedGroup : '';
+const filtered = group ? available.filter((im) => im.group === group) : available;
+const linkedIndex = wantedImage ? filtered.findIndex((im) => im.file === wantedImage) : -1;
+const last = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+const requestedPage = Number(Astro.url.searchParams.get('page'));
+const page =
+  linkedIndex >= 0
+    ? Math.floor(linkedIndex / PAGE_SIZE) + 1
+    : Number.isSafeInteger(requestedPage)
+      ? Math.min(last, Math.max(1, requestedPage))
+      : 1;
+const href = (source: string, page = 1) => {
+  const params = new URLSearchParams();
+  if (source) params.set('source', source);
+  if (page > 1) params.set('page', String(page));
+  return params.size ? `/atlas?${params}` : '/atlas';
+};
 const items = await Promise.all(
-  images
-    .filter((im) => byName.has(im.file))
-    .map(async (im) => {
-      const src = byName.get(im.file)!;
-      const [thumb, full] = await Promise.all([
-        getImage({ src, width: Math.min(560, src.width), format: 'webp', quality: 72 }),
-        getImage({ src, width: Math.min(1800, src.width), format: 'webp', quality: 82 }),
-      ]);
-      const lines = im.caption
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      return {
-        ...im,
-        thumb: thumb.src,
-        full: full.src,
-        w: full.attributes.width ?? src.width,
-        h: full.attributes.height ?? src.height,
-        tw: src.width,
-        th: src.height,
-        title: lines[0] || 'No source caption',
-        group: shortFile(im.sourceFile).replace(/^WhatsApp Image .*/, 'WhatsApp images'),
-        // Where the image sits in Lightbox: its source page, the facts from that page and their topic.
-        src: im.page ? sourceHref(im.sourceFile, im.page) : null,
-        facts: facts.filter((f) => f.file === im.sourceFile && f.unit === im.page).map((f) => f.id),
-        topic: (() => {
-          const f = facts.find((x) => x.file === im.sourceFile && x.unit === im.page && factTopics.get(x.id)?.length);
-          const t = f && topicBySlug.get(factTopics.get(f.id)![0]);
-          return t ? { href: `/study/${t.system}/${t.slug}`, title: t.title } : null;
-        })(),
-      };
-    }),
+  filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(async (im) => {
+    const src = byName.get(im.file)!;
+    const [thumb, full] = await Promise.all([
+      getImage({ src, width: Math.min(560, src.width), format: 'webp', quality: 72 }),
+      getImage({ src, width: Math.min(1800, src.width), format: 'webp', quality: 82 }),
+    ]);
+    const lines = im.caption
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const related = im.page ? factsForPage(im.sourceFile, im.page) : [];
+    const firstWithTopic = related.find((fact) => factTopics.get(fact.id)?.length);
+    const topic = firstWithTopic && topicBySlug.get(factTopics.get(firstWithTopic.id)![0]);
+    return {
+      ...im,
+      thumb: thumb.src,
+      full: full.src,
+      w: full.attributes.width ?? src.width,
+      h: full.attributes.height ?? src.height,
+      tw: src.width,
+      th: src.height,
+      title: lines[0] || 'No source caption',
+      // Where the image sits in Lightbox: its source page, the facts from that page and their topic.
+      src: im.page ? sourceHref(im.sourceFile, im.page) : null,
+      facts: related.map((f) => f.id),
+      topic: topic ? { href: `/study/${topic.system}/${topic.slug}`, title: topic.title } : null,
+    };
+  }),
 );
-const groups = [...new Set(items.map((i) => i.group))];
 ---
 
 <App title="Atlas" wide>
@@ -52,25 +73,29 @@ const groups = [...new Set(items.map((i) => i.group))];
     <div>
       <h1 class="text-2xl font-medium">Image atlas</h1>
       <p class="mt-1 max-w-2xl text-muted">
-        {items.length} images from the papers and slides, each with its source caption copied exactly. Lightbox adds no
-        diagnosis.
+        {available.length} images from the papers and slides, each with its source caption copied exactly. Lightbox adds
+        no diagnosis.
       </p>
     </div>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Filter by source" data-groups>
-      <button type="button" class="chip" aria-pressed="true" data-g="">
-        All <span class="num text-muted">{items.length}</span>
-      </button>
-      {groups.map((g) => (
-        <button type="button" class="chip" aria-pressed="false" data-g={g}>
-          {g} <span class="num text-muted">{items.filter((i) => i.group === g).length}</span>
-        </button>
+    <nav class="flex flex-wrap gap-2" aria-label="Filter by source">
+      <a href={href('')} class:list={['chip', { on: !group }]} aria-current={!group ? 'true' : undefined}>
+        All <span class="num text-muted">{available.length}</span>
+      </a>
+      {[...groups].map(([name, count]) => (
+        <a
+          href={href(name)}
+          class:list={['chip', { on: name === group }]}
+          aria-current={name === group ? 'true' : undefined}
+        >
+          {name} <span class="num text-muted">{count}</span>
+        </a>
       ))}
-    </div>
+    </nav>
   </header>
 
   <div id="atlas" class="masonry mt-6">
     {items.map((im, i) => (
-      <div class="cell reveal" data-group={im.group} style={`--i:${Math.min(i, 16)}`}>
+      <div class="cell reveal" style={`--i:${Math.min(i, 16)}`}>
         <a
           href={im.full}
           data-pswp-width={im.w}
@@ -117,6 +142,23 @@ const groups = [...new Set(items.map((i) => i.group))];
       </div>
     ))}
   </div>
+  {last > 1 && (
+    <nav aria-label="Atlas pages" class="mt-4 flex items-center gap-3 text-sm">
+      {page > 1 && (
+        <a class="btn btn-sm" href={href(group, page - 1)}>
+          Previous
+        </a>
+      )}
+      <span>
+        Page {page} of {last}
+      </span>
+      {page < last && (
+        <a class="btn btn-sm" href={href(group, page + 1)}>
+          Next
+        </a>
+      )}
+    </nav>
+  )}
   <p class="mt-8 flex items-center gap-2 text-xs text-faint">
     <Icon name="Info" size={14} />
     Captions are verbatim from the source files, including their own wording and errors. Unclear captions are flagged in
@@ -134,7 +176,7 @@ const groups = [...new Set(items.map((i) => i.group))];
     lb?.destroy();
     lb = new PhotoSwipeLightbox({
       gallery: '#atlas',
-      children: '.cell:not(.off) > a.tile',
+      children: '.cell > a.tile',
       pswpModule: () => import('photoswipe'),
       bgOpacity: 0.92,
       wheelToZoom: true,
@@ -214,16 +256,6 @@ const groups = [...new Set(items.map((i) => i.group))];
       });
     });
     lb.init();
-    document.querySelectorAll<HTMLButtonElement>('[data-groups] [data-g]').forEach((b) =>
-      b.addEventListener('click', () => {
-        document
-          .querySelectorAll('[data-groups] [data-g]')
-          .forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        root
-          .querySelectorAll<HTMLElement>('.cell')
-          .forEach((c) => c.classList.toggle('off', !!b.dataset.g && c.dataset.group !== b.dataset.g));
-      }),
-    );
     const want = new URLSearchParams(location.search).get('img');
     if (want) {
       const list = [...root.querySelectorAll<HTMLElement>('a.tile')];
@@ -257,9 +289,6 @@ const groups = [...new Set(items.map((i) => i.group))];
     position: relative;
     margin-bottom: 1rem;
     break-inside: avoid;
-  }
-  .masonry .cell.off {
-    display: none;
   }
   .masonry .tile {
     position: relative;

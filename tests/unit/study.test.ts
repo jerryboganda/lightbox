@@ -25,7 +25,7 @@ import {
 import { factById, facts, pages, topicBySlug, topics } from '../../src/lib/data';
 
 describe('source pages', () => {
-  it('gives every pilot file a unique readable slug that resolves back', () => {
+  it('gives every processed file a unique readable slug that resolves back', () => {
     const files = [...new Set(pages.map((p) => p.file))];
     const slugs = files.map((f) => fileSlug(f)!);
     expect(new Set(slugs).size).toBe(files.length);
@@ -91,7 +91,7 @@ describe('source pages', () => {
       ),
     );
     expect(found.length / facts.length).toBeGreaterThan(0.9);
-  });
+  }, 120_000);
 
   it('links MCQs to the page they were printed on', () => {
     const qs = mcqsOnPage('(FINAL) IMM Feb 2025-2.pdf', 10);

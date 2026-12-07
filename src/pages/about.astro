@@ -20,8 +20,17 @@ const review = [
   { label: 'Unchecked facts', n: stats.unchecked, href: '/about#unchecked', c: 's-unchecked' },
   { label: 'Not answered blind', n: mcqs.filter((m) => m.notBlind).length, href: '/about#notblind', c: 's-neutral' },
 ];
-const corpusPct = stats.pilotFiles / stats.files;
+const uniqueFiles = stats.files - stats.duplicates;
+const corpusPct = uniqueFiles ? stats.pilotFiles / uniqueFiles : 0;
 const unchecked = facts.filter((f) => f.status === 'unchecked');
+const UNCHECKED_PAGE_SIZE = 48;
+const uncheckedPages = Math.max(1, Math.ceil(unchecked.length / UNCHECKED_PAGE_SIZE));
+const requested = Number(Astro.url.searchParams.get('uncheckedPage'));
+const uncheckedPage = Number.isSafeInteger(requested) ? Math.min(uncheckedPages, Math.max(1, requested)) : 1;
+const visibleUnchecked = unchecked.slice(
+  (uncheckedPage - 1) * UNCHECKED_PAGE_SIZE,
+  uncheckedPage * UNCHECKED_PAGE_SIZE,
+);
 const notBlind = mcqs.filter((m) => m.notBlind);
 const nbByPaper = Object.entries(
   notBlind.reduce((a, m) => ((a[m.paper] ??= []).push(m), a), {} as Record<string, typeof notBlind>),
@@ -34,8 +43,8 @@ const R = 30,
   <header class="reveal">
     <h1 class="text-2xl font-medium">About the data</h1>
     <p class="mt-1 max-w-2xl text-muted">
-      Every fact in Lightbox is traced to its source file and page. Here is how much is verified and what still needs a
-      reader's judgement.
+      AI assists with extracting and reviewing study facts and flashcards. Every fact links to its source file and page.
+      Verification labels describe the evidence recorded for each source claim.
     </p>
   </header>
   <div class="mt-6 grid gap-4 lg:grid-cols-2">
@@ -94,8 +103,8 @@ const R = 30,
         <div class="min-w-0">
           <div class="text-sm font-medium">Corpus processed</div>
           <p class="text-sm text-muted">
-            <span class="num text-ink">{stats.pilotFiles}</span> of <span class="num">{stats.files}</span> source files
-            so far (pilot). All <span class="num">{stats.units}</span> pilot pages and slides are done.
+            <span class="num text-ink">{stats.pilotFiles}</span> of <span class="num">{uniqueFiles}</span> unique source
+            files processed across <span class="num">{stats.units}</span> pages, slides, and images.
           </p>
           <a href="/review/pipeline" class="mt-1 inline-flex items-center gap-1 text-sm text-muted hover:text-accent">
             Pipeline explorer
@@ -137,7 +146,7 @@ const R = 30,
       No acceptable source was found. They stay visible but are never shown as verified or turned into flashcards.
     </p>
     <ul class="mt-4 divide-y divide-line panel">
-      {unchecked.map((f) => (
+      {visibleUnchecked.map((f) => (
         <li class="px-5 py-3.5">
           <details class="group">
             <summary class="flex cursor-pointer list-none items-start gap-3">
@@ -159,6 +168,23 @@ const R = 30,
         </li>
       ))}
     </ul>
+    {uncheckedPages > 1 && (
+      <nav class="mt-4 flex flex-wrap items-center gap-3" aria-label="Unchecked fact pages">
+        {uncheckedPage > 1 && (
+          <a class="btn btn-sm" href={`?uncheckedPage=${uncheckedPage - 1}#unchecked`}>
+            Previous
+          </a>
+        )}
+        <span class="num text-sm text-muted">
+          Page {uncheckedPage} of {uncheckedPages}
+        </span>
+        {uncheckedPage < uncheckedPages && (
+          <a class="btn btn-sm" href={`?uncheckedPage=${uncheckedPage + 1}#unchecked`}>
+            Next
+          </a>
+        )}
+      </nav>
+    )}
   </section>
 
   <section id="notblind" class="sec">

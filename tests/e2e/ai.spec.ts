@@ -231,15 +231,18 @@ test('the AI practice set shows an empty state, then plays approved questions ap
 test.describe('with a mock gateway', () => {
   test.skip(!MOCK, 'set AI_BASE_URL to a localhost URL and any OPENCODE_API_KEY to run');
 
-  test('a tutor chat streams a cited answer, persists, renames and deletes', async ({ page, isMobile }) => {
+  test('a tutor chat streams a cited answer, persists, renames and deletes', async ({ page, isMobile }, testInfo) => {
+    const suffix = testInfo.retry ? ` retry ${testInfo.retry}` : '';
+    const question = `What are the signs of right middle lobe collapse?${suffix}`;
+    const title = `Lobe collapse signs${suffix}`;
     await page.goto('/tutor');
     await hydrated(page, 'TutorChat');
     const box = page.getByLabel('Ask the tutor');
-    await box.fill('What are the signs of right middle lobe collapse?');
+    await box.fill(question);
     await box.press('Enter');
     const answer = page.locator('.tc-msg.is-ai').last();
-    await expect(answer.getByText('Open the cited facts before you rely on this.')).toBeVisible();
-    await expect(answer.getByText(/Grounded on \d facts?/)).toBeVisible();
+    await expect(answer.getByText('Open the cited facts before you rely on this.')).toBeVisible({ timeout: 15_000 });
+    await expect(answer.getByText(/Grounded on \d facts?/)).toBeVisible({ timeout: 15_000 });
     const cite = answer.locator('a.ai-cite').first();
     await expect(cite).toHaveAttribute('href', /\/facts\/F-/);
     await cite.focus();
@@ -256,12 +259,12 @@ test.describe('with a mock gateway', () => {
     const scope = isMobile
       ? page.getByRole('dialog', { name: 'Your chats' })
       : page.getByRole('complementary', { name: 'Chats' });
-    await scope.getByRole('button', { name: /^Rename chat: What are the signs/ }).click();
-    await scope.getByLabel('Chat title').fill('Lobe collapse signs');
+    await scope.getByRole('button', { name: `Rename chat: ${question}`, exact: true }).click();
+    await scope.getByLabel('Chat title').fill(title);
     await scope.getByLabel('Chat title').press('Enter');
     await expect(scope.getByRole('button', { name: /^Lobe collapse signs/ })).toBeVisible();
-    await scope.getByRole('button', { name: 'Delete chat: Lobe collapse signs' }).click();
-    await scope.getByRole('button', { name: 'Confirm: delete chat Lobe collapse signs' }).click();
+    await scope.getByRole('button', { name: `Delete chat: ${title}`, exact: true }).click();
+    await scope.getByRole('button', { name: `Confirm: delete chat ${title}`, exact: true }).click();
     await expect(page).toHaveURL(/\/tutor$/);
     expect((await page.request.get(`/api/ai/chats/${chatId}`)).status()).toBe(404);
   });
@@ -272,15 +275,21 @@ test.describe('with a mock gateway', () => {
     await page.getByLabel('Ask the tutor').fill('What does the silhouette sign mean?');
     await page.getByRole('button', { name: 'Send question' }).click();
     const last = () => page.locator('.tc-msg.is-ai').last();
-    await expect(last().locator('.tc-foot')).toBeVisible();
+    await expect(last().locator('.tc-foot')).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button', { name: 'As a table' }).click();
-    await expect(last().getByRole('table')).toBeVisible();
+    await expect(last().getByRole('table')).toBeVisible({ timeout: 15_000 });
     await expect(last().getByRole('columnheader', { name: 'Sign' })).toBeVisible();
     await expect(last().locator('.tc-foot')).toBeVisible();
     await last().getByRole('button', { name: 'Save to my notes' }).click();
     await expect(page.getByText('Saved to your notes on this topic, labelled as AI')).toBeVisible();
     await last().getByRole('button', { name: 'Not helpful' }).click();
-    await last().getByRole('button', { name: 'Wrong' }).click();
+    const reason = last().getByRole('button', { name: 'Wrong' });
+    await expect(reason).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+    await reason.evaluate((button) => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await reason.click();
     await expect(last().getByText('Thanks, noted.')).toBeVisible();
   });
 

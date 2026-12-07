@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import stats from '../../src/data/stats.json' with { type: 'json' };
 
 // The one-tap day: Home leads with one action, steps tick themselves off, end screens lead to the next step, and a
 // card can wait until tomorrow.
@@ -19,8 +20,25 @@ test('Home leads with one sentence and one button, and the data tiles live on Ab
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Needs your judgement' })).toHaveCount(0);
   await page.getByRole('link', { name: /About the data/ }).click();
+  await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole('heading', { name: 'Needs your judgement' })).toBeVisible();
   await expect(page.getByText('Corpus processed')).toBeVisible();
+  const summary = `${stats.pilotFiles} of ${stats.files - stats.duplicates} unique source files processed across ${stats.units} pages, slides, and images.`;
+  await expect(page.getByText(summary)).toBeVisible();
+  await page.getByRole('link', { name: 'Pipeline explorer' }).click();
+  await expect(page.getByRole('heading', { name: 'Pipeline explorer' })).toBeVisible();
+  await expect(page.getByText(summary)).toBeVisible();
+});
+
+test('unchecked facts can be browsed in pages', async ({ page }) => {
+  await page.goto('/about#unchecked');
+  const facts = page.locator('#unchecked');
+  await expect(facts.getByRole('listitem')).toHaveCount(48);
+  const first = await facts.getByRole('listitem').first().textContent();
+  await facts.getByRole('link', { name: 'Next', exact: true }).click();
+  await expect(page).toHaveURL(/\?uncheckedPage=2#unchecked$/);
+  await expect(facts.getByRole('listitem')).toHaveCount(48);
+  await expect(facts.getByRole('listitem').first()).not.toHaveText(first!);
 });
 
 test('any budget from 10 to 240 minutes makes a plan of that length', async ({ page, isMobile }) => {

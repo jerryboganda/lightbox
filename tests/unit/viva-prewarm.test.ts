@@ -2,9 +2,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createUser } from '../../src/server/auth';
 import { db } from '../../src/server/db';
 import { AI, type Chunk, cachedAid } from '../../src/server/ai';
+import { explainPrompt } from '../../src/server/ai/explain';
 import { markViva, vivaFinish, vivaQuestions } from '../../src/server/viva';
 import { prewarmStatus, prewarmTargets, runPrewarm } from '../../src/server/prewarm';
-import { cardByFact, topicBySlug, topics } from '../../src/lib/data';
+import { cardByFact, facts, topicBySlug, topics } from '../../src/lib/data';
 
 // Viva mode asks one oral question at a time from a topic's cards and marks the answer; the pre-generation job
 // makes the class's shared answers ahead of time, without spending anyone's daily requests.
@@ -89,6 +90,30 @@ describe('viva mode', () => {
 });
 
 describe('pre-generating shared answers', () => {
+  it('looks up explanation context without scanning the corpus for each answer', () => {
+    const fact = facts.find((f) => f.topics.length > 1) ?? facts[0];
+    const topicFacts = facts.filter((f) => f !== fact && f.topics.some((slug) => fact.topics.includes(slug)));
+    const pageFacts = facts.filter((f) => f !== fact && f.file === fact.file && f.unit === fact.unit);
+    const expected = [fact, ...[...new Set([...topicFacts, ...pageFacts])].slice(0, 10)];
+    const scan = vi.spyOn(facts, 'filter');
+    try {
+      expect(explainPrompt(fact).provided).toEqual(expected);
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
+  it('lists missing answers without rebuilding prompts for an empty cache', () => {
+    const prepare = vi.spyOn(db, 'prepare');
+    try {
+      expect(prewarmTargets(['explain'])).toHaveLength(facts.length);
+      expect(prepare.mock.calls.filter(([sql]) => sql === 'SELECT body FROM ai_cache WHERE key = ?').length).toBe(0);
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   it('makes missing topic aids without using anyone’s daily requests, and skips what exists', async () => {
     vi.stubEnv('AI_DAILY_CAP', '0'); // nobody has requests left
     const before = prewarmTargets(['aid']).length;

@@ -4,6 +4,7 @@
 // Everything is checked before anything is written. If a write still fails, the files written so far are put back.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pageTextNamer } from './page-text-name.mjs';
 
 const TYPES = ['pptx', 'pdf', 'docx', 'jpeg'];
 const SYSTEMS = [
@@ -37,14 +38,6 @@ const addLines = (old, lines) =>
   old + (old && !old.endsWith('\n') ? eolOf(old) : '') + lines.map((l) => l + eolOf(old)).join('');
 // Quote whatever the exporter's csv() would split or unquote; "" escapes a quote.
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
-// Same file naming as the exporter's slug().
-const slug = (name) =>
-  name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60);
-
 const parseJsonl = (s, what) =>
   s
     .replace(/^\uFEFF/, '')
@@ -288,10 +281,10 @@ function merge() {
   const creates = new Map(),
     replaces = new Map();
 
-  // text/<slug>__uNNN.txt for pages with text
+  const pageTextName = pageTextNamer(covCsv.recs.map((r) => r.name));
   for (const p of pages) {
     if (!p.text || !p.text.trim()) continue;
-    const f = path.join(OUT, 'text', `${slug(file)}__u${String(p.page).padStart(3, '0')}.txt`);
+    const f = path.join(OUT, 'text', pageTextName(file, p.page));
     need(!fs.existsSync(f), `refusing to overwrite ${f}`);
     creates.set(f, p.text);
   }
