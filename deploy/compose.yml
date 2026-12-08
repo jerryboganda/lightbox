@@ -12,7 +12,7 @@ services:
     volumes:
       - ./data:/data
     networks: [platform]
-    mem_limit: 512m
+    mem_limit: 1024m
 
   backup:
     image: ghcr.io/jerryboganda/lightbox:${TAG:-latest}

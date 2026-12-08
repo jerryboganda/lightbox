@@ -180,7 +180,7 @@ One-time setup on the server owner's side:
 
 The compose project lives in `/opt/lightbox` (`deploy/compose.yml`). It has two services:
 
-- `lightbox-web`: limited to 512 MB, with the data volume at `./data`.
+- `lightbox-web`: limited to 1 GiB, with the data volume at `./data`.
 - `lightbox-backup`.
 
 ## Backups
