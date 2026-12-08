@@ -44,9 +44,22 @@ test('Ctrl K finds your own notes', async ({ page, isMobile }) => {
       })
     ).ok(),
   ).toBe(true);
+  let releaseSharedIndex!: () => void;
+  const sharedIndex = new Promise<void>((resolve) => {
+    releaseSharedIndex = resolve;
+  });
+  await page.route('**/api/search-index', async (route) => {
+    await sharedIndex;
+    await route.continue();
+  });
   await page.goto('/study');
-  if (isMobile) await page.getByRole('button', { name: /Search/ }).click();
-  else await page.keyboard.press('Control+k');
-  await page.getByPlaceholder(/Search/).fill(word);
-  await expect(page.getByRole('option', { name: new RegExp(word) })).toBeVisible();
+  try {
+    if (isMobile) await page.getByRole('button', { name: /Search/ }).click();
+    else await page.keyboard.press('Control+k');
+    await page.getByPlaceholder(/Search/).fill(word);
+    await expect(page.getByRole('option', { name: new RegExp(word) })).toBeVisible();
+  } finally {
+    releaseSharedIndex();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });

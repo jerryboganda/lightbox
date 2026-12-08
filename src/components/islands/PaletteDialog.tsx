@@ -99,6 +99,7 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [sharedReady, setSharedReady] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [here, setHere] = useState<Here>(null);
   const [scope, setScope] = useState<Scope>('all');
@@ -152,16 +153,28 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
     if (loading.current) return;
     loading.current = true;
     setFailed(false);
-    // The shared index and the member's own things (notes, highlights, cards, collections), searched together.
-    Promise.all([fetchJson<Doc[]>('/api/search-index'), fetchJson<Doc[]>('/api/search-mine').catch(() => [] as Doc[])])
-      .then(([a, b]) => setDocs([...b, ...a]))
-      .catch(() => setFailed(true))
+    // Personal results are available while the larger shared index loads.
+    const personal = fetchJson<Doc[]>('/api/search-mine')
+      .catch(() => [] as Doc[])
+      .then((items) => {
+        setDocs(items);
+        return items;
+      });
+    Promise.all([fetchJson<Doc[]>('/api/search-index').catch(() => null), personal])
+      .then(([shared, items]) => {
+        if (!shared) {
+          setFailed(true);
+          return;
+        }
+        setDocs([...items, ...shared]);
+        setSharedReady(true);
+      })
       .finally(() => (loading.current = false));
   }, []);
   // Reopening the palette after a failed load tries again.
   useEffect(() => {
-    if (open && !docs) load();
-  }, [open, docs, load]);
+    if (open && !sharedReady) load();
+  }, [open, sharedReady, load]);
 
   const ms = useMemo(() => {
     if (!docs) return null;
@@ -362,7 +375,7 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
                 </div>
               )}
               <Command.List className="max-h-[60vh] overflow-y-auto p-2">
-                {q.trim().length >= 2 && docs && !results.length && (
+                {q.trim().length >= 2 && sharedReady && !results.length && (
                   <>
                     {suggestion && (
                       <Command.Group heading="Did you mean" className="pal-group">
@@ -391,14 +404,14 @@ function Palette({ isAdmin }: { isAdmin: boolean }) {
                     )}
                   </>
                 )}
-                {q.trim().length >= 2 && !docs && !failed && (
+                {q.trim().length >= 2 && !sharedReady && !failed && !results.length && (
                   <div className="space-y-2 p-2">
                     {[0, 1, 2].map((i) => (
                       <div key={i} className="skeleton h-10" />
                     ))}
                   </div>
                 )}
-                {q.trim().length >= 2 && !docs && failed && (
+                {q.trim().length >= 2 && !sharedReady && failed && (
                   <Command.Group heading="Search did not load" className="pal-group">
                     <Command.Item value="search:retry" onSelect={load} className="pal-item">
                       <RotateCcw size={17} className="text-accent" />
