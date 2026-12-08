@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
+import stats from '../../data/stats.json';
 import { db } from '../../server/db';
-import { stats } from '../../lib/data';
 
 // Used by the container health check, the deploy script and the smoke test. `version` is the image tag that is live
 // (TAG in the server's .env), so a deploy can confirm the new image answered.
