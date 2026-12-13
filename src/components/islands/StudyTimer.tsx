@@ -2,6 +2,7 @@
 // Time is derived from stored timestamps, never counted, so it survives navigation, reloads and sleeping tabs.
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Minus, Pause, Play, RotateCcw, SkipForward, Timer, X } from 'lucide-react';
+import type { TimerRequest } from '../../scripts/timer';
 import { toast } from '../../scripts/toast';
 import '../../styles/timer.css';
 
@@ -233,6 +234,20 @@ export default function StudyTimer() {
     if (!p.matches(':popover-open')) p.showPopover();
     if (goals) setEditing(true);
   };
+  const handleRequest = (req: TimerRequest) => {
+    if (!panel.current) {
+      window.lbTimerWanted = req;
+      return;
+    }
+    window.lbTimerWanted = null;
+    const c = sRef.current!;
+    if (c.dock === 'dot') commit({ ...c, dock: 'pill' });
+    if (req === 'start' && !sRef.current!.endsAt) {
+      if (sRef.current!.phase === 'break') commit(nextPhase(sRef.current!)); // the buttons say "Start focus"
+      start();
+    }
+    requestAnimationFrame(() => openPanel(req === 'goals'));
+  };
 
   // Load, catch up on a phase that ended while away, and listen for other tabs and page buttons.
   useEffect(() => {
@@ -263,22 +278,10 @@ export default function StudyTimer() {
       }
     };
     const onOnline = () => flush();
-    const handle = (req: string) => {
-      window.lbTimerWanted = null;
-      const c = sRef.current!;
-      if (c.dock === 'dot') commit({ ...c, dock: 'pill' });
-      if (req === 'start' && !sRef.current!.endsAt) {
-        if (sRef.current!.phase === 'break') commit(nextPhase(sRef.current!)); // the buttons say "Start focus"
-        start();
-      }
-      requestAnimationFrame(() => openPanel(req === 'goals'));
-    };
-    const onReq = (e: Event) => handle(String((e as CustomEvent).detail || 'open'));
+    const onReq = (e: Event) => handleRequest((e as CustomEvent<TimerRequest>).detail || 'open');
     addEventListener('storage', onStorage);
     addEventListener('online', onOnline);
     addEventListener('lb:timer', onReq);
-    const wanted = window.lbTimerWanted;
-    if (wanted) setTimeout(() => handle(wanted));
     return () => {
       removeEventListener('storage', onStorage);
       removeEventListener('online', onOnline);
@@ -329,6 +332,9 @@ export default function StudyTimer() {
       }
     };
     p.addEventListener('toggle', onToggle);
+    // The idle island initially renders without a panel. Replay pre-hydration clicks once it exists.
+    const wanted = window.lbTimerWanted;
+    if (wanted) handleRequest(wanted);
     return () => p.removeEventListener('toggle', onToggle);
   }, [!!s]);
 

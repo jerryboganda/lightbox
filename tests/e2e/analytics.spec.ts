@@ -175,9 +175,20 @@ test('"Start focus" during a break starts a focus phase, not the break', async (
 });
 
 test('daily goals edit from the analytics page and show on home', async ({ page }) => {
-  await page.goto('/analytics');
-  await page.waitForFunction(() => window.lbTimerClicks === true);
-  await page.getByRole('button', { name: 'Daily goals' }).click();
+  let releaseTimer!: () => void;
+  const allowTimerLoad = new Promise<void>((resolve) => (releaseTimer = resolve));
+  await page.route('**/_astro/StudyTimer.*.js', async (route) => {
+    await allowTimerLoad;
+    await route.continue();
+  });
+  try {
+    await page.goto('/analytics', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.lbTimerClicks === true);
+    await page.getByRole('button', { name: 'Daily goals' }).click();
+    await page.waitForFunction(() => window.lbTimerWanted === 'goals');
+  } finally {
+    releaseTimer();
+  }
   const panel = page.getByRole('dialog', { name: 'Study timer' });
   const mcqs = panel.getByLabel('MCQs per day');
   await expect(mcqs).toBeVisible();
