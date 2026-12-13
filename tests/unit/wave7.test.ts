@@ -59,9 +59,12 @@ describe('class radar', () => {
 describe('smart reminders', () => {
   it('stays quiet right after studying', async () => {
     const u = await user('w7-r1');
+    const reviewedAt = dayStart() - 15 * 60_000;
     learnFacts(u, [cards[1].factId]);
-    srsReview(u, cards[2].factId, Rating.Good, Date.now() - 30 * 60_000, 'w7-r1a');
-    expect(summary(u)).toMatchObject({ quiet: true });
+    srsReview(u, cards[2].factId, Rating.Good, reviewedAt, 'w7-r1a');
+    expect(summary(u, reviewedAt + 5 * 60_000)).toMatchObject({ kind: 'recent', quiet: true });
+    expect(summary(u, reviewedAt + 30 * 60_000)).toMatchObject({ kind: 'recent', quiet: true });
+    expect(summary(u, reviewedAt + 2 * 3600_000)).toMatchObject({ quiet: false });
   });
 
   it('warns that a streak ends tonight, and marks exam milestones', async () => {

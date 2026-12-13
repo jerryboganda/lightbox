@@ -150,8 +150,7 @@ export function summary(uid: number, t = now()) {
       )
       .get({ u: uid }) as { t: number | null }
   ).t;
-  if (recent && recent <= t && recent > t - 2 * 3600_000 && recent >= dayStart(t))
-    return { ...base, kind: 'recent', quiet: true };
+  if (recent && recent <= t && recent > t - 2 * 3600_000) return { ...base, kind: 'recent', quiet: true };
   const g = getGoals(uid);
   const goalsMet =
     base.today > 0 &&
